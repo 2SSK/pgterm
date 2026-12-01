@@ -48,16 +48,22 @@ func run(loadConfig configLoader, connect dbConnector, stdout io.Writer, stderr 
 		context.Background(),
 		5*time.Second,
 	)
-	defer cancel()
 
 	conn, err := connect(ctx, cfg.PgtermDsn)
+
+	// Connection timeout is no longer needed.
+	cancel()
+
 	if err != nil {
 		fmt.Fprintln(stderr, "connect:", err)
 		return exitcode.Unavailable
 	}
-	defer conn.Close(ctx)
 
-	rows, err := conn.Query(ctx, "SELECT 1")
+	// Closing must not depend on the connection timeout.
+	defer conn.Close(context.Background())
+
+	// Query has no timeout for now.
+	rows, err := conn.Query(context.Background(), "SELECT 1")
 	if err != nil {
 		var pgErr *pgconn.PgError
 

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/2SSK/pgterm/internal/config"
@@ -69,6 +70,20 @@ func TestRun(t *testing.T) {
 
 			if got != tt.wantCode {
 				t.Errorf("run() = %d, want %d", got, tt.wantCode)
+			}
+
+			if tt.wantCode == exitcode.Sucess {
+				if !strings.Contains(stdout.String(), "1") {
+					t.Errorf("stdout = %q, want it to contain 1", stdout.String())
+				}
+			} else {
+				if stdout.Len() != 0 {
+					t.Errorf("stdout = %q, want empty", stdout.String())
+				}
+
+				if stderr.Len() == 0 {
+					t.Errorf("stderr is empty, want an error message")
+				}
 			}
 		})
 	}
