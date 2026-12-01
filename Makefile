@@ -9,7 +9,7 @@ run: build
 	 set -a && . ./.env && set +a && ./$(BIN)
 
 test:
-	go test -v ./...
+	set -a && . ./.env && go test -v ./...
 
 clean:
 	rm -rf bin
