@@ -2,46 +2,79 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
+	"time"
 
 	"github.com/2SSK/pgterm/internal/config"
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/exitcode"
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func main() {
-	os.Exit(run())
+	os.Exit(run(
+		config.Load,
+		func(ctx context.Context, dsn string) (database, error) {
+			return db.Connect(ctx, dsn)
+		},
+		os.Stdout,
+		os.Stderr,
+	))
 }
 
-func run() int {
-	cfg, err := config.Load()
+type configLoader func() (config.Config, error)
+
+type database interface {
+	Query(ctx context.Context, sql string) ([][][]byte, error)
+	Close(ctx context.Context) error
+}
+
+type dbConnector func(
+	ctx context.Context,
+	dsn string,
+) (database, error)
+
+func run(loadConfig configLoader, connect dbConnector, stdout io.Writer, stderr io.Writer) int {
+	cfg, err := loadConfig()
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "load config: ", err)
+		fmt.Fprintln(stderr, "load config: ", err)
 		return exitcode.Software
 	}
 
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(
+		context.Background(),
+		5*time.Second,
+	)
+	defer cancel()
 
-	conn, err := db.Connect(ctx, cfg.PgtermDsn)
+	conn, err := connect(ctx, cfg.PgtermDsn)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "connect:", err)
+		fmt.Fprintln(stderr, "connect:", err)
 		return exitcode.Unavailable
 	}
-
 	defer conn.Close(ctx)
 
 	rows, err := conn.Query(ctx, "SELECT 1")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		return exitcode.SQL
+		var pgErr *pgconn.PgError
+
+		if errors.As(err, &pgErr) {
+			fmt.Fprintln(stderr, err)
+			return exitcode.SQL
+		}
+
+		fmt.Fprintln(stderr, err)
+		return exitcode.Software
 	}
 
 	for _, row := range rows {
 		for _, value := range row {
-			fmt.Printf("%s\t", value)
+			fmt.Fprintf(stdout, "%s\t", value)
 		}
-		fmt.Println()
+		fmt.Fprintln(stdout)
 	}
 
 	return exitcode.Sucess
