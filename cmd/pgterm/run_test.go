@@ -15,10 +15,12 @@ import (
 type fakeDB struct {
 	rows     [][][]byte
 	queryErr error
+	query    string
 	closed   bool
 }
 
 func (f *fakeDB) Query(ctx context.Context, sql string) ([][][]byte, error) {
+	f.query = sql
 	return f.rows, f.queryErr
 }
 
@@ -66,7 +68,9 @@ func TestRun(t *testing.T) {
 				return fake, nil
 			}
 
-			got := run(loadConfig, connect, &stdout, &stderr)
+			const query = "SELECT 1"
+
+			got := run(query, loadConfig, connect, &stdout, &stderr)
 
 			if got != tt.wantCode {
 				t.Errorf("run() = %d, want %d", got, tt.wantCode)
@@ -76,13 +80,21 @@ func TestRun(t *testing.T) {
 				if !strings.Contains(stdout.String(), "1") {
 					t.Errorf("stdout = %q, want it to contain 1", stdout.String())
 				}
+
+				if fake.query != query {
+					t.Errorf("query = %q, want %q", fake.query, query)
+				}
+
+				if !fake.closed {
+					t.Error("database connection was not closed")
+				}
 			} else {
 				if stdout.Len() != 0 {
 					t.Errorf("stdout = %q, want empty", stdout.String())
 				}
 
 				if stderr.Len() == 0 {
-					t.Errorf("stderr is empty, want an error message")
+					t.Error("stderr is empty, want an error message")
 				}
 			}
 		})
