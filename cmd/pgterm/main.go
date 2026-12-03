@@ -83,5 +83,5 @@ func run(loadConfig configLoader, connect dbConnector, stdout io.Writer, stderr 
 		fmt.Fprintln(stdout)
 	}
 
-	return exitcode.Sucess
+	return exitcode.Success
 }

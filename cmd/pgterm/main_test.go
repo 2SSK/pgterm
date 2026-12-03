@@ -34,7 +34,7 @@ func TestRun(t *testing.T) {
 		err      error
 		wantCode int
 	}{
-		{"success", "", nil, exitcode.Sucess},
+		{"success", "", nil, exitcode.Success},
 		{"config fails", "config", errors.New("missing DSN"), exitcode.Software},
 		{"connect fails", "connect", errors.New("connection refused"), exitcode.Unavailable},
 		{"query fails, server", "query", &pgconn.PgError{Code: "42P01"}, exitcode.SQL},
@@ -72,7 +72,7 @@ func TestRun(t *testing.T) {
 				t.Errorf("run() = %d, want %d", got, tt.wantCode)
 			}
 
-			if tt.wantCode == exitcode.Sucess {
+			if tt.wantCode == exitcode.Success {
 				if !strings.Contains(stdout.String(), "1") {
 					t.Errorf("stdout = %q, want it to contain 1", stdout.String())
 				}
