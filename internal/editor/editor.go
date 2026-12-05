@@ -9,6 +9,7 @@ package editor
 
 import (
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 type Mode int
@@ -35,6 +36,7 @@ const (
 	TabPrev        // gT
 	TabGoto        // {count}gt; Count() says which tab
 	Yanked         // text was yanked; flash it, then call EndFlash
+	Format         // "=": format the statement or selection
 )
 
 const undoLimit = 200
@@ -70,12 +72,15 @@ type Editor struct {
 	top, left     int // first visible row; first visible display column
 	focused       bool
 	styles        Styles
+	boldSyntax    []lipgloss.Style // Styles.Syntax, bold: the statement that will run
 }
 
 func New() Editor {
 	// At least 1×1 from the start: Bubble Tea draws once before the first
 	// window size arrives, and a zero height breaks the scroll arithmetic.
-	return Editor{buf: newBuffer(""), width: 1, height: 1, focused: true, styles: DefaultStyles()}
+	e := Editor{buf: newBuffer(""), width: 1, height: 1, focused: true}
+	e.SetStyles(DefaultStyles())
+	return e
 }
 
 func (e *Editor) SetSize(width, height int) {
@@ -169,6 +174,19 @@ func (e *Editor) Paste(s string) {
 	} else {
 		e.key(tea.KeyPressMsg{Code: tea.KeyExtended, Text: s})
 	}
+	e.clampCol()
+	e.scroll()
+}
+
+// ReplaceRange replaces the bytes [start, end) of Value() with text as one
+// undoable change, leaving the cursor at the start of the new text.
+func (e *Editor) ReplaceRange(start, end int, text string) {
+	from, to := e.buf.posAt(start), e.buf.posAt(end)
+	e.save()
+	e.buf.remove(span{from: from, to: to})
+	e.buf.insert(from, text)
+	e.cur = from
+	e.mode = Normal
 	e.clampCol()
 	e.scroll()
 }

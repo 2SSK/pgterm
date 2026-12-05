@@ -284,6 +284,8 @@ func (e *Editor) command(key string) Action {
 		return Run
 	case ":":
 		return Command
+	case "=":
+		return Format
 	case "gt":
 		if raw > 0 {
 			return TabGoto
@@ -606,6 +608,8 @@ func (e *Editor) visualKey(k tea.KeyPressMsg) Action {
 		return Run
 	case ":":
 		return Command
+	case "=":
+		return Format
 	case "i", "a", "g", "f", "t", "F", "T":
 		v.prefix = key
 	default:

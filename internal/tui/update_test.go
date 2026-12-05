@@ -120,7 +120,7 @@ func typeKeys(t *testing.T, m Model, s string) Model {
 }
 
 func withSQL(f *fakeDB, sql string) Model {
-	m := New(f, "u@h:5432/app", workspace.Workspace{}, nil)
+	m := New(f, "u@h:5432/app", workspace.Workspace{}, nil, nil)
 	m, _ = updateNoT(m, tea.WindowSizeMsg{Width: 80, Height: 30})
 	m.tab().ed.SetValue(sql)
 	return m
@@ -357,7 +357,7 @@ func TestPanes(t *testing.T) {
 }
 
 func TestWindowSize(t *testing.T) {
-	m, _ := update(t, New(&fakeDB{}, "x", workspace.Workspace{}, nil), tea.WindowSizeMsg{Width: 100, Height: 43})
+	m, _ := update(t, New(&fakeDB{}, "x", workspace.Workspace{}, nil, nil), tea.WindowSizeMsg{Width: 100, Height: 43})
 	editorRows, output := m.split()
 	if editorRows+output != 40 {
 		t.Errorf("editor %d + output %d, want 40 (three lines of chrome)", editorRows, output)
@@ -415,7 +415,7 @@ func TestOutputText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := New(&fakeDB{}, "x", workspace.Workspace{}, nil)
+			m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, nil)
 			tt.set(&m)
 			if got := m.output(80, 10); !strings.Contains(got, tt.want) {
 				t.Errorf("output %q does not contain %q", got, tt.want)
@@ -479,6 +479,7 @@ func TestTabs(t *testing.T) {
 	}
 
 	m, _ = ex(t, m, "tabc")
+	m, _ = update(t, m, char('y')) // the tab has SQL that is not saved: confirm
 	if len(m.tabs) != 1 || m.tab().ed.Value() != "select 2" {
 		t.Fatalf("tabc closed the wrong tab: %d left, value %q", len(m.tabs), m.tab().ed.Value())
 	}
@@ -655,7 +656,7 @@ func (s *fakeStore) Save(ws workspace.Workspace) error {
 
 func TestRestoreTabs(t *testing.T) {
 	ws := workspace.Workspace{Tabs: []workspace.Tab{{Name: "a", SQL: "select 1"}, {Name: "b", SQL: "select 2"}}, Current: 1}
-	m := New(&fakeDB{}, "x", ws, nil)
+	m := New(&fakeDB{}, "x", ws, nil, nil)
 	if len(m.tabs) != 2 || m.cur != 1 || m.tab().name != "b" || m.tab().ed.Value() != "select 2" {
 		t.Fatalf("restored tabs=%d cur=%d name=%q sql=%q", len(m.tabs), m.cur, m.tab().name, m.tab().ed.Value())
 	}
@@ -663,7 +664,7 @@ func TestRestoreTabs(t *testing.T) {
 		t.Errorf("Workspace() = %+v, want %+v", got, ws)
 	}
 
-	bad := New(&fakeDB{}, "x", workspace.Workspace{Tabs: ws.Tabs, Current: 9}, nil)
+	bad := New(&fakeDB{}, "x", workspace.Workspace{Tabs: ws.Tabs, Current: 9}, nil, nil)
 	if bad.cur != 1 {
 		t.Errorf("an out-of-range current tab must clamp, got %d", bad.cur)
 	}
@@ -693,7 +694,7 @@ func saveTick(cmd tea.Cmd) (saveTickMsg, bool) {
 
 func TestSaveAfterChanges(t *testing.T) {
 	store := &fakeStore{}
-	m := New(&fakeDB{}, "x", workspace.Workspace{}, store)
+	m := New(&fakeDB{}, "x", workspace.Workspace{}, store, nil)
 	m.saveAfter = time.Millisecond
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
 
@@ -743,7 +744,7 @@ func TestSaveAfterChanges(t *testing.T) {
 
 func TestRestoredTabsRenderBeforeSize(t *testing.T) {
 	ws := workspace.Workspace{Tabs: []workspace.Tab{{Name: "a", SQL: "select 1"}, {Name: "b", SQL: "x\ny"}}, Current: 1}
-	m := New(&fakeDB{}, "x", ws, nil)
+	m := New(&fakeDB{}, "x", ws, nil, nil)
 	_ = m.View() // Bubble Tea renders once before the first WindowSizeMsg
 }
 
@@ -911,5 +912,265 @@ func TestOneSessionCommandAtATime(t *testing.T) {
 	m, cmd := ex(t, m, "rw")
 	if cmd != nil || !strings.Contains(ansi.Strip(m.message), "query is running") {
 		t.Errorf(":rw while a query runs must wait: %q", m.message)
+	}
+}
+
+func TestPrettyValue(t *testing.T) {
+	got, null := prettyValue([]byte(`{"a":{"b":[1,2]}}`), "jsonb")
+	if null || got != "{\n  \"a\": {\n    \"b\": [\n      1,\n      2\n    ]\n  }\n}" {
+		t.Errorf("jsonb not indented: %q", got)
+	}
+	if got, _ := prettyValue([]byte("{not json"), "text"); got != "{not json" {
+		t.Errorf("invalid JSON must stay as is: %q", got)
+	}
+	if got, null := prettyValue(nil, "jsonb"); !null || got != "NULL" {
+		t.Errorf("NULL = %q, %v", got, null)
+	}
+}
+
+func TestCellViewRecordViewCopy(t *testing.T) {
+	m := withSQL(&fakeDB{}, "select 1")
+	res := db.Result{
+		Columns: []string{"key", "value"}, Types: []string{"text", "jsonb"},
+		Rows: [][][]byte{{[]byte("sso"), []byte(`{"google":true}`)}, {[]byte("theme"), nil}},
+	}
+	m, _ = update(t, m, queryDoneMsg{tab: m.tab().id, result: res}, ctrlJ, char('l'))
+
+	m, _ = update(t, m, enter)
+	if !m.cellOpen {
+		t.Fatal("enter must open the cell")
+	}
+	if got := ansi.Strip(m.View().Content); !strings.Contains(got, `"google": true`) {
+		t.Errorf("the open cell must show pretty JSON:\n%s", got)
+	}
+	m, _ = update(t, m, char('x'))
+	if m.record {
+		t.Error("keys go to the open cell, not the sheet")
+	}
+	m, _ = update(t, m, esc)
+	if m.cellOpen || m.focus != paneOutput {
+		t.Fatal("esc closes the cell and stays in the output")
+	}
+
+	m, cmd := update(t, m, char('y'))
+	if cmd == nil || !strings.Contains(m.message, "Sent the cell") {
+		t.Errorf("y must send the cell: message %q", m.message)
+	}
+	m, _ = update(t, m, char('j'), char('y'))
+	if !strings.Contains(m.message, "NULL") {
+		t.Errorf("copying NULL must say so: %q", m.message)
+	}
+
+	m, _ = update(t, m, char('x'))
+	got := ansi.Strip(m.output(80, 10))
+	if !m.record || !strings.Contains(got, "row 2 of 2") || !strings.Contains(got, "value") {
+		t.Errorf("record view:\n%s", got)
+	}
+	m, _ = update(t, m, char('k'))
+	if got := ansi.Strip(m.output(80, 10)); !strings.Contains(got, `{"google":true}`) {
+		t.Errorf("k moves to the previous row in the record view:\n%s", got)
+	}
+}
+
+func TestTabKeys(t *testing.T) {
+	alt := func(code rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: code, Mod: tea.ModAlt} }
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+
+	m := withSQL(&fakeDB{}, "")
+	m, _ = update(t, m, ctrl('t'), ctrl('t'))
+	if len(m.tabs) != 3 || m.cur != 2 {
+		t.Fatalf("ctrl+t twice: tabs=%d cur=%d", len(m.tabs), m.cur)
+	}
+	m, _ = update(t, m, alt(tea.KeyLeft))
+	if m.cur != 1 {
+		t.Errorf("alt+left: cur=%d", m.cur)
+	}
+	m, _ = update(t, m, alt(tea.KeyRight), alt(tea.KeyRight))
+	if m.cur != 0 {
+		t.Errorf("alt+right wraps: cur=%d", m.cur)
+	}
+	m, _ = update(t, m, alt('h'))
+	if m.cur != 2 {
+		t.Errorf("alt+h wraps back: cur=%d", m.cur)
+	}
+	m, _ = update(t, m, alt('l'))
+	if m.cur != 0 {
+		t.Errorf("alt+l wraps forward: cur=%d", m.cur)
+	}
+	m, _ = update(t, m, alt('3'))
+	if m.cur != 2 {
+		t.Errorf("alt+3: cur=%d", m.cur)
+	}
+	m, _ = update(t, m, alt('9'))
+	if m.cur != 2 {
+		t.Errorf("alt+9 without a 9th tab does nothing: cur=%d", m.cur)
+	}
+	m, _ = update(t, m, ctrl('w'))
+	if len(m.tabs) != 2 {
+		t.Errorf("ctrl+w: tabs=%d", len(m.tabs))
+	}
+
+	t.Run("in insert mode and in the output too", func(t *testing.T) {
+		m := typeKeys(t, withSQL(&fakeDB{}, ""), "i")
+		m, _ = update(t, m, ctrl('t'))
+		if len(m.tabs) != 2 {
+			t.Error("ctrl+t in insert mode")
+		}
+		m, _ = update(t, m, ctrlJ, alt(tea.KeyLeft))
+		if m.cur != 0 {
+			t.Error("alt+left from the output")
+		}
+	})
+}
+
+// fakeLib is a saved-query library in memory.
+type fakeLib map[string]string
+
+func (l fakeLib) Save(slug, sql string) error { l[slug] = sql; return nil }
+func (l fakeLib) Load(slug string) (string, error) {
+	if sql, ok := l[slug]; ok {
+		return sql, nil
+	}
+	return "", errors.New("missing")
+}
+func (l fakeLib) Exists(slug string) bool { _, ok := l[slug]; return ok }
+func (l fakeLib) File(slug string) string { return "queries/" + slug + ".sql" }
+
+// apply runs cmd and feeds its message back, as Bubble Tea would.
+func apply(t *testing.T, m Model, cmd tea.Cmd) Model {
+	t.Helper()
+	if cmd != nil {
+		m, _ = update(t, m, cmd())
+	}
+	return m
+}
+
+func TestSavedQueriesAndTheDot(t *testing.T) {
+	lib := fakeLib{}
+	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, lib)
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+
+	if strings.Contains(ansi.Strip(m.tabBar()), "●") {
+		t.Error("an empty tab has no dot")
+	}
+	m = typeKeys(t, m, "iselect 1")
+	if !strings.Contains(ansi.Strip(m.tabBar()), "Query 1 ●") {
+		t.Fatalf("an unsaved tab shows the dot: %q", ansi.Strip(m.tabBar()))
+	}
+
+	m, _ = update(t, m, ctrl('s'))
+	if !m.cmdActive || m.cmdline.Value() != "w Query 1" {
+		t.Fatalf("ctrl+s on a new query asks for a name: active=%v value=%q", m.cmdActive, m.cmdline.Value())
+	}
+	m, cmd := update(t, m, enter)
+	m = apply(t, m, cmd)
+	if lib["query-1"] != "select 1" || strings.Contains(ansi.Strip(m.tabBar()), "●") {
+		t.Fatalf("ctrl+s saves under the tab name and clears the dot: lib=%v bar=%q", lib, ansi.Strip(m.tabBar()))
+	}
+	if !strings.Contains(m.message, "queries/query-1.sql") {
+		t.Errorf("message = %q", m.message)
+	}
+
+	m = typeKeys(t, m, "0")
+	if !strings.Contains(ansi.Strip(m.tabBar()), "●") {
+		t.Error("editing a saved query brings the dot back")
+	}
+	m, cmd = update(t, m, ctrl('s'))
+	m = apply(t, m, cmd)
+	if lib["query-1"] != "select 10" || m.cmdActive {
+		t.Fatalf("ctrl+s on a saved query saves at once: lib=%v", lib)
+	}
+	m, _ = update(t, m, esc)
+
+	m, cmd = ex(t, m, "w orders by day")
+	m = apply(t, m, cmd)
+	if m.tab().name != "orders by day" || lib["orders-by-day"] != "select 10" {
+		t.Fatalf(":w name saves and renames: name=%q lib=%v", m.tab().name, lib)
+	}
+
+	t.Run("the link survives a restart", func(t *testing.T) {
+		ws := m.Workspace()
+		if ws.Tabs[0].Saved != "orders-by-day" {
+			t.Fatalf("workspace = %+v", ws)
+		}
+		again := New(&fakeDB{}, "x", ws, nil, lib)
+		if again.tab().dirty() {
+			t.Error("a restored saved tab has no dot")
+		}
+		lib["orders-by-day"] = "changed elsewhere"
+		again = New(&fakeDB{}, "x", ws, nil, lib)
+		if !again.tab().dirty() {
+			t.Error("a file changed outside pgterm shows the dot")
+		}
+	})
+	t.Run("an existing name needs :w!", func(t *testing.T) {
+		lib["query-1"] = "kept"
+		m, _ = ex(t, m, "w query 1")
+		if !strings.Contains(ansi.Strip(m.message), ":w! query 1 replaces it") || lib["query-1"] != "kept" {
+			t.Fatalf("message = %q lib = %v", m.message, lib)
+		}
+		m, cmd := ex(t, m, "w! query 1")
+		apply(t, m, cmd)
+		if lib["query-1"] != "select 10" {
+			t.Errorf(":w! must replace: %v", lib)
+		}
+	})
+
+}
+
+func TestCloseAsksForUnsavedTabs(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, fakeLib{})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, ctrl('t'))
+	m = typeKeys(t, m, "iselect 2")
+	m, _ = update(t, m, esc, ctrl('w'))
+	if len(m.tabs) != 2 || !strings.Contains(ansi.Strip(m.message), "not saved") {
+		t.Fatalf("ctrl+w on a dotted tab asks: tabs=%d message=%q", len(m.tabs), m.message)
+	}
+	m, _ = update(t, m, char('n'))
+	if len(m.tabs) != 2 || m.closing != 0 {
+		t.Fatal("n keeps the tab")
+	}
+	m, _ = update(t, m, ctrl('w'), char('y'))
+	if len(m.tabs) != 1 {
+		t.Fatal("y closes the tab")
+	}
+
+	m, _ = update(t, m, ctrl('t'))
+	m, _ = update(t, m, ctrl('w'))
+	if len(m.tabs) != 1 {
+		t.Error("an empty tab closes without asking")
+	}
+
+	m, _ = update(t, m, ctrl('t'))
+	m = typeKeys(t, m, "ix")
+	m, _ = update(t, m, esc)
+	m, _ = ex(t, m, "tabclose!")
+	if len(m.tabs) != 1 {
+		t.Error(":tabclose! closes without asking")
+	}
+}
+
+func TestFormatStatement(t *testing.T) {
+	m := withSQL(&fakeDB{}, "select 1;\nselect a,b from t where x=1;")
+	m = typeKeys(t, m, "j=")
+	if want := "select 1;\nselect a, b\n  from t\n where x = 1;"; m.tab().ed.Value() != want {
+		t.Fatalf("= formats the statement under the cursor:\n%s", m.tab().ed.Value())
+	}
+	if !strings.Contains(m.message, "Formatted") {
+		t.Errorf("message = %q", m.message)
+	}
+	m = typeKeys(t, m, "u")
+	if m.tab().ed.Value() != "select 1;\nselect a,b from t where x=1;" {
+		t.Errorf("u undoes the format: %q", m.tab().ed.Value())
+	}
+	m, _ = ex(t, m, "fmt")
+	if !strings.Contains(m.tab().ed.Value(), "\n  from t") {
+		t.Error(":fmt formats too")
+	}
+	m, _ = ex(t, m, "fmt")
+	if m.message != "Already formatted." {
+		t.Errorf("message = %q", m.message)
 	}
 }

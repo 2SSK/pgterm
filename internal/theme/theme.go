@@ -21,11 +21,17 @@ type Theme struct {
 	CursorLineNr color.Color
 	Selection    color.Color // background of a visual selection
 	Border       color.Color // grid rules
+	Stripe       color.Color // background of every other result row
+	RowBand      color.Color // background of the result row under the cursor
 
 	StatusBg, StatusFg color.Color
 	ModeFg             color.Color // text on a mode block
 	Normal, Insert     color.Color // mode block backgrounds
 	Visual, Output     color.Color
+
+	// SQL syntax
+	Keyword, String, Number, Comment      color.Color
+	Operator, Function, SQLType, Variable color.Color
 
 	Header color.Color // grid column names
 	Read   color.Color
@@ -45,6 +51,8 @@ func TokyoNight() Theme {
 		CursorLineNr: c("#ff9e64"),
 		Selection:    c("#283457"),
 		Border:       c("#3b4261"),
+		Stripe:       c("#1f2335"),
+		RowBand:      c("#292e42"),
 		StatusBg:     c("#292e42"),
 		StatusFg:     c("#a9b1d6"),
 		ModeFg:       c("#1a1b26"),
@@ -52,6 +60,14 @@ func TokyoNight() Theme {
 		Insert:       c("#9ece6a"),
 		Visual:       c("#bb9af7"),
 		Output:       c("#7dcfff"),
+		Keyword:      c("#bb9af7"),
+		String:       c("#9ece6a"),
+		Number:       c("#ff9e64"),
+		Comment:      c("#565f89"),
+		Operator:     c("#89ddff"),
+		Function:     c("#7aa2f7"),
+		SQLType:      c("#2ac3de"),
+		Variable:     c("#e0af68"),
 		Header:       c("#7aa2f7"),
 		Read:         c("#565f89"),
 		Write:        c("#e0af68"),
@@ -69,6 +85,8 @@ func Terminal() Theme {
 		CursorLineNr: c("3"),
 		Selection:    c("8"),
 		Border:       c("8"),
+		Stripe:       lipgloss.NoColor{},
+		RowBand:      c("0"),
 		StatusBg:     c("0"),
 		StatusFg:     c("7"),
 		ModeFg:       c("0"),
@@ -76,6 +94,14 @@ func Terminal() Theme {
 		Insert:       c("2"),
 		Visual:       c("5"),
 		Output:       c("6"),
+		Keyword:      c("5"),
+		String:       c("2"),
+		Number:       c("3"),
+		Comment:      c("8"),
+		Operator:     c("6"),
+		Function:     c("4"),
+		SQLType:      c("6"),
+		Variable:     c("3"),
 		Header:       c("4"),
 		Read:         c("8"),
 		Write:        c("3"),

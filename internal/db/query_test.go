@@ -167,4 +167,17 @@ func TestQuery(t *testing.T) {
 			t.Errorf("label = %q, want user@host:port/db", conn.Label())
 		}
 	})
+
+	t.Run("column types are named", func(t *testing.T) {
+		result, err := conn.Query(ctx, "SELECT 1::int8 AS a, 'x'::text AS b, '{}'::jsonb AS c, now() AS d")
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"int8", "text", "jsonb", "timestamptz"}
+		for i, w := range want {
+			if result.Types[i] != w {
+				t.Errorf("type of %s = %q, want %q", result.Columns[i], result.Types[i], w)
+			}
+		}
+	})
 }

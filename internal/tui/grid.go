@@ -2,17 +2,21 @@ package tui
 
 import (
 	"fmt"
+	"image/color"
 	"strconv"
 	"strings"
 	"time"
 
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/2SSK/pgterm/internal/db"
 )
 
-// maxColWidth caps a column; longer values are cut with "…".
-const maxColWidth = 36
+const (
+	maxColWidth = 36 // longer values are cut with "…"
+	colGap      = 2  // spaces between columns: the sheet has no rules
+)
 
 // gridCursor is the selected cell and the scroll position: top is the first
 // row shown, left the first column.
@@ -31,50 +35,76 @@ type gridView struct {
 	elapsed time.Duration
 }
 
-// cell renders one value. SQL NULL is a dim word; an empty string stays blank;
-// a literal "NULL" string is plain text, so the three never look alike.
-func (st styles) cell(v []byte) string {
+// numeric types are right-aligned, as in a spreadsheet.
+var numeric = map[string]bool{
+	"int2": true, "int4": true, "int8": true, "numeric": true,
+	"float4": true, "float8": true, "oid": true, "money": true,
+}
+
+func isNumeric(res db.Result, col int) bool {
+	return col < len(res.Types) && numeric[res.Types[col]]
+}
+
+// cellText is a value as one line, cut to the column cap. NULL is reported
+// separately so it can be drawn as a dim word: an empty string stays blank
+// and the text "NULL" stays plain, so the three never look alike.
+func cellText(v []byte) (text string, null bool) {
 	if v == nil {
-		return st.null.Render("NULL")
+		return "NULL", true
 	}
 	s := strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵", "\t", " ").Replace(string(v))
-	return ansi.Truncate(s, maxColWidth, "…")
+	return ansi.Truncate(s, maxColWidth, "…"), false
+}
+
+// headerText is a column's name and type, as drawn in the header.
+func headerText(res db.Result, col int) (name, typ string) {
+	name = res.Columns[col]
+	if col < len(res.Types) {
+		typ = res.Types[col]
+	}
+	return name, typ
 }
 
 // colWidths sizes each column once per result, so widths stay put while the
-// user scrolls.
+// user scrolls. A column fits its header (name and type) and its values, up
+// to the cap.
 func (st styles) colWidths(res db.Result) []int {
 	w := make([]int, len(res.Columns))
-	for i, c := range res.Columns {
-		w[i] = min(ansi.StringWidth(c), maxColWidth)
+	for i := range res.Columns {
+		name, typ := headerText(res, i)
+		w[i] = ansi.StringWidth(name) + 1 + ansi.StringWidth(typ)
 	}
 	for _, row := range res.Rows {
 		for i := range w {
 			if i < len(row) {
-				w[i] = max(w[i], ansi.StringWidth(st.cell(row[i])))
+				text, _ := cellText(row[i])
+				w[i] = max(w[i], ansi.StringWidth(text))
 			}
 		}
+	}
+	for i := range w {
+		w[i] = min(w[i], maxColWidth)
 	}
 	return w
 }
 
 // visibleRows is how many result rows fit in an output pane of height h:
-// the header, its rule and the footer take three lines.
+// the header and the footer take one line each.
 func visibleRows(h int) int {
-	return max(h-3, 1)
+	return max(h-2, 1)
 }
 
 func gutterWidth(rows int) int {
-	return len(strconv.Itoa(max(rows, 1)))
+	return len(strconv.Itoa(max(rows, 1))) + 3 // " 12  "
 }
 
 // colsFit counts the columns, starting at left, that fit whole in width.
 // It is at least 1, so a column wider than the pane still shows.
 func colsFit(widths []int, left, width, gutter int) int {
-	avail := width - (gutter + 2)
+	avail := width - gutter
 	n := 0
 	for i := left; i < len(widths); i++ {
-		need := widths[i] + 3 // "│ " + value + " "
+		need := widths[i] + colGap
 		if avail < need {
 			break
 		}
@@ -108,82 +138,140 @@ func fitCursor(c gridCursor, rows int, widths []int, width, height int) gridCurs
 	return c
 }
 
-// grid draws a result as a sheet of exactly height lines: header, rule, the
-// visible rows, blank filler, and a footer with count, time and position.
+// line builds one full-width row of the sheet. Every segment carries the
+// row's background, so stripes and the cursor band run edge to edge.
+type line struct {
+	b  strings.Builder
+	w  int
+	bg color.Color
+}
+
+func (l *line) add(s string, style lipgloss.Style) {
+	if l.bg != nil {
+		style = style.Background(l.bg)
+	}
+	l.b.WriteString(style.Render(s))
+	l.w += ansi.StringWidth(s)
+}
+
+// addOwn adds a segment that keeps its own background (the cursor cell).
+func (l *line) addOwn(s string, style lipgloss.Style) {
+	l.b.WriteString(style.Render(s))
+	l.w += ansi.StringWidth(s)
+}
+
+func (l *line) String(width int) string {
+	if l.w < width {
+		l.add(strings.Repeat(" ", width-l.w), lipgloss.NewStyle())
+	}
+	return ansi.Truncate(l.b.String(), width, "")
+}
+
+// fit cuts s to w cells and pads it, on the left when right-aligned.
+func fit(s string, w int, right bool) string {
+	s = ansi.Truncate(s, w, "…")
+	pad := strings.Repeat(" ", max(w-ansi.StringWidth(s), 0))
+	if right {
+		return pad + s
+	}
+	return s + pad
+}
+
+// grid draws a result as a sheet of exactly height lines: a header of names
+// and types, striped rows that span the full width, blank filler, and a
+// footer with the count, the time and, when focused, the keys.
 func (st styles) grid(v gridView) string {
 	res, c := v.res, v.cur
 	rows := len(res.Rows)
 	g := gutterWidth(rows)
 	n := visibleRows(v.height)
-	bar := st.border.Render("│")
+	gap := strings.Repeat(" ", colGap)
 
-	// line joins a gutter and cells from column c.left onwards.
-	line := func(gutter string, cell func(col int) string) string {
-		var b strings.Builder
-		b.WriteString(gutter)
-		for col := c.left; col < len(res.Columns); col++ {
-			b.WriteString(bar)
-			b.WriteString(cell(col))
-			if ansi.StringWidth(b.String()) > v.width {
-				break
-			}
-		}
-		return ansi.Truncate(b.String(), v.width, "")
-	}
-	pad := func(s string, w int) string {
-		return " " + s + strings.Repeat(" ", max(w-ansi.StringWidth(s), 0)) + " "
+	var cols []int
+	for col, used := c.left, g; col < len(res.Columns) && used < v.width; col++ {
+		cols = append(cols, col)
+		used += v.widths[col] + colGap
 	}
 
 	out := make([]string, 0, v.height)
-	out = append(out, line(strings.Repeat(" ", g+2), func(col int) string {
-		return st.header.Render(pad(ansi.Truncate(res.Columns[col], maxColWidth, "…"), v.widths[col]))
-	}))
-	out = append(out, ansi.Truncate(st.border.Render(strings.Repeat("─", g+2)+ruleCells(v.widths[c.left:])), v.width, ""))
+
+	var h line
+	h.add(strings.Repeat(" ", g), lipgloss.NewStyle())
+	for _, col := range cols {
+		name, typ := headerText(res, col)
+		w := v.widths[col]
+		name = ansi.Truncate(name, w, "…")
+		rest := w - ansi.StringWidth(name)
+		h.add(name, st.header)
+		if rest > 1 && typ != "" {
+			typ = ansi.Truncate(typ, rest-1, "…")
+			h.add(" "+typ, st.dim)
+			rest -= 1 + ansi.StringWidth(typ)
+		}
+		h.add(strings.Repeat(" ", rest)+gap, lipgloss.NewStyle())
+	}
+	out = append(out, h.String(v.width))
 
 	for r := c.top; r < min(c.top+n, rows); r++ {
-		num := fmt.Sprintf(" %*d ", g, r+1)
-		if v.focused && r == c.row {
-			num = st.editor.CursorLineNr.Render(num)
+		current := v.focused && r == c.row
+		var l line
+		switch {
+		case current:
+			l.bg = st.theme.RowBand
+		case r%2 == 1:
+			l.bg = st.theme.Stripe
+		}
+		num := fmt.Sprintf(" %*d  ", g-3, r+1)
+		if current {
+			l.add(num, st.editor.CursorLineNr)
 		} else {
-			num = st.editor.LineNr.Render(num)
+			l.add(num, st.editor.LineNr)
 		}
 		row := res.Rows[r]
-		out = append(out, line(num, func(col int) string {
+		for _, col := range cols {
 			var val []byte
 			if col < len(row) {
 				val = row[col]
 			}
-			s := pad(st.cell(val), v.widths[col])
-			if v.focused && r == c.row && col == c.col {
-				return st.cursorCell.Render(ansi.Strip(s))
+			text, null := cellText(val)
+			cell := fit(text, v.widths[col], isNumeric(res, col) && !null)
+			switch {
+			case current && col == c.col:
+				l.addOwn(cell, st.cursorCell)
+			case null:
+				l.add(cell, st.null)
+			default:
+				l.add(cell, lipgloss.NewStyle())
 			}
-			return s
-		}))
+			l.add(gap, lipgloss.NewStyle())
+		}
+		out = append(out, l.String(v.width))
 	}
 	for len(out) < v.height-1 {
 		out = append(out, "")
 	}
-	out = append(out, st.dim.Render(ansi.Truncate(footer(res, c, v.elapsed), v.width, "…")))
+	out = append(out, st.footer(res, c, v))
 	return strings.Join(out, "\n")
 }
 
-func ruleCells(widths []int) string {
-	var b strings.Builder
-	for _, w := range widths {
-		b.WriteString("┼")
-		b.WriteString(strings.Repeat("─", w+2))
-	}
-	return b.String()
-}
-
-func footer(res db.Result, c gridCursor, elapsed time.Duration) string {
+// footer is the bar under the sheet: count and time on the left, the keys
+// (when the sheet has focus) on the right.
+func (st styles) footer(res db.Result, c gridCursor, v gridView) string {
 	rows := len(res.Rows)
-	s := fmt.Sprintf("%d rows · %s", rows, elapsed.Round(time.Millisecond))
+	left := fmt.Sprintf(" %d rows · %s", rows, v.elapsed.Round(time.Millisecond))
 	if rows == 1 {
-		s = "1 row · " + elapsed.Round(time.Millisecond).String()
+		left = " 1 row · " + v.elapsed.Round(time.Millisecond).String()
 	}
-	if rows > 0 && c.col < len(res.Columns) {
-		s += fmt.Sprintf(" · row %d/%d · col %d/%d %s", c.row+1, rows, c.col+1, len(res.Columns), res.Columns[c.col])
+	right := "ctrl+j browse "
+	if v.focused {
+		if rows > 0 {
+			left += fmt.Sprintf(" · row %d of %d", c.row+1, rows)
+		}
+		right = "⏎ view  x record  y copy  f full  esc editor "
 	}
-	return s
+	room := v.width - ansi.StringWidth(left)
+	if ansi.StringWidth(right) > room {
+		right = ""
+	}
+	return st.dim.Render(left + strings.Repeat(" ", max(room-ansi.StringWidth(right), 0)) + right)
 }

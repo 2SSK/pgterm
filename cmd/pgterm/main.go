@@ -10,6 +10,7 @@ import (
 
 	"github.com/2SSK/pgterm/internal/config"
 	"github.com/2SSK/pgterm/internal/db"
+	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/tui"
 	"github.com/2SSK/pgterm/internal/workspace"
 )
@@ -50,7 +51,12 @@ func run() error {
 		return err
 	}
 
-	final, err := tea.NewProgram(tui.New(conn, conn.Label(), ws, store)).Run()
+	queryDir, err := library.DefaultDir()
+	if err != nil {
+		return err
+	}
+
+	final, err := tea.NewProgram(tui.New(conn, conn.Label(), ws, store, library.Open(queryDir))).Run()
 	if err != nil {
 		return fmt.Errorf("run tui: %w", err)
 	}

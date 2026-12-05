@@ -14,6 +14,13 @@ type Highlight struct {
 	Start, End int
 	On         bool
 	DimOthers  bool
+	Tokens     []Token // syntax colouring, ordered, non-overlapping
+}
+
+// Token colours the byte range [Start, End) of Value() with Styles.Syntax[Kind].
+type Token struct {
+	Start, End int
+	Kind       int
 }
 
 // Styles colours the editor.
@@ -23,7 +30,8 @@ type Styles struct {
 	Current      lipgloss.Style // the statement that will run
 	Other        lipgloss.Style // statements that will not, and a blurred editor
 	Selection    lipgloss.Style
-	Flash        lipgloss.Style // just-yanked text
+	Flash        lipgloss.Style   // just-yanked text
+	Syntax       []lipgloss.Style // indexed by Token.Kind; 0 is plain text
 }
 
 // DefaultStyles needs no colour support.
@@ -38,7 +46,13 @@ func DefaultStyles() Styles {
 	}
 }
 
-func (e *Editor) SetStyles(s Styles) { e.styles = s }
+func (e *Editor) SetStyles(s Styles) {
+	e.styles = s
+	e.boldSyntax = make([]lipgloss.Style, len(s.Syntax))
+	for i, st := range s.Syntax {
+		e.boldSyntax[i] = st.Bold(true)
+	}
+}
 
 func (e Editor) gutter() int {
 	return max(3, len(fmt.Sprint(len(e.buf.lines)))) + 1
@@ -89,6 +103,7 @@ func (e Editor) View(h Highlight) string {
 		sel    span
 		hasSel = e.mode == Visual || e.mode == VisualLine
 		flash  = e.flashSpan()
+		ti     int // first token that may cover offset
 	)
 	if hasSel {
 		sel = e.selection()
@@ -126,7 +141,14 @@ func (e Editor) View(h Highlight) string {
 
 		for col, r := range e.buf.lines[row] {
 			p := pos{row, col}
-			st := e.styleAt(h, offset, hasSel && inSpan(p, sel), e.flashOn && inSpan(p, flash))
+			for ti < len(h.Tokens) && h.Tokens[ti].End <= offset {
+				ti++
+			}
+			kind := 0
+			if ti < len(h.Tokens) && h.Tokens[ti].Start <= offset {
+				kind = h.Tokens[ti].Kind
+			}
+			st := e.styleAt(h, offset, kind, hasSel && inSpan(p, sel), e.flashOn && inSpan(p, flash))
 			if st != runStyle {
 				flush()
 				runStyle = st
@@ -151,7 +173,13 @@ func (e Editor) flashSpan() span {
 	return span{from: pos{e.flash.from.row, 0}, to: pos{last, e.buf.lineLen(last)}}
 }
 
-func (e *Editor) styleAt(h Highlight, offset int, selected, flashed bool) *lipgloss.Style {
+// styleAt picks one style per character. Order matters: a yank flash, then
+// the selection, then a blurred editor, then the statement that will run
+// (its syntax colours, bold), then dimmed other statements, then plain
+// syntax colours.
+func (e *Editor) styleAt(h Highlight, offset, kind int, selected, flashed bool) *lipgloss.Style {
+	colour := kind > 0 && kind < len(e.styles.Syntax)
+	current := h.On && offset >= h.Start && offset < h.End
 	switch {
 	case flashed:
 		return &e.styles.Flash
@@ -159,12 +187,14 @@ func (e *Editor) styleAt(h Highlight, offset int, selected, flashed bool) *lipgl
 		return &e.styles.Selection
 	case !e.focused:
 		return &e.styles.Other
-	case !h.On:
-		return nil
-	case offset >= h.Start && offset < h.End:
+	case current && colour:
+		return &e.boldSyntax[kind]
+	case current:
 		return &e.styles.Current
-	case h.DimOthers:
+	case h.On && h.DimOthers:
 		return &e.styles.Other
+	case colour:
+		return &e.styles.Syntax[kind]
 	default:
 		return nil
 	}

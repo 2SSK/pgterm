@@ -16,6 +16,7 @@ type DB struct {
 // return no rows (INSERT, CREATE, ...); Tag is always the server's command tag.
 type Result struct {
 	Columns []string
+	Types   []string // type name per column, e.g. "int4", "jsonb"; the OID when unknown
 	Rows    [][][]byte
 	Tag     string
 }

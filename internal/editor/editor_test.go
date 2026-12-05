@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -252,5 +253,56 @@ func TestViewBeforeSize(t *testing.T) {
 	_ = e.View(Highlight{}) // must not panic before the first SetSize
 	if x, y := e.ScreenCursor(); y != 0 || x < 0 {
 		t.Errorf("cursor = %d,%d", x, y)
+	}
+}
+
+func TestSyntaxColours(t *testing.T) {
+	e := newWith("select 1;\nselect 2;")
+	red := lipgloss.NewStyle().Foreground(lipgloss.Color("1"))
+	s := DefaultStyles()
+	s.Syntax = []lipgloss.Style{{}, red}
+	e.SetStyles(s)
+	tokens := []Token{{Start: 0, End: 6, Kind: 1}, {Start: 10, End: 16, Kind: 1}}
+
+	plain := e.View(Highlight{})
+	coloured := e.View(Highlight{Tokens: tokens})
+	if plain == coloured {
+		t.Fatal("tokens must colour the text")
+	}
+	if !strings.Contains(coloured, red.Render("select")) {
+		t.Error("a keyword outside any highlight is drawn in its colour")
+	}
+	current := e.View(Highlight{Start: 0, End: 9, On: true, DimOthers: true, Tokens: tokens})
+	if !strings.Contains(current, red.Bold(true).Render("select")) {
+		t.Error("the statement that will run keeps its colours, bold")
+	}
+	if strings.Count(current, red.Render("select")) != 0 {
+		t.Error("the other statement is dimmed, not coloured")
+	}
+	if ansi.Strip(current) != ansi.Strip(plain) {
+		t.Error("colouring must not change the text")
+	}
+}
+
+func TestReplaceRange(t *testing.T) {
+	e := newWith("select 1;\nselect  a,b from t;\nselect 3;")
+	start := len("select 1;\n")
+	end := start + len("select  a,b from t;")
+	e.ReplaceRange(start, end, "select a, b\n  from t;")
+	if want := "select 1;\nselect a, b\n  from t;\nselect 3;"; e.Value() != want {
+		t.Fatalf("Value = %q, want %q", e.Value(), want)
+	}
+	if r, c := e.Cursor(); r != 1 || c != 0 {
+		t.Errorf("cursor = %d,%d, want the start of the new text", r, c)
+	}
+	keys(t, e, "u")
+	if e.Value() != "select 1;\nselect  a,b from t;\nselect 3;" {
+		t.Errorf("one undo restores the original: %q", e.Value())
+	}
+	if keys(t, e, "=") != Format {
+		t.Error("= asks for formatting")
+	}
+	if keys(t, e, "f=") == Format {
+		t.Error("f= is a find, not a format")
 	}
 }

@@ -34,40 +34,66 @@ func TestGrid(t *testing.T) {
 	st := newStyles(theme.TokyoNight())
 
 	t.Run("NULL, empty string and the text NULL all look different", func(t *testing.T) {
-		null, empty, text := st.cell(nil), st.cell([]byte{}), st.cell([]byte("NULL"))
+		render := func(v []byte) string {
+			res := db.Result{Columns: []string{"a"}, Types: []string{"text"}, Rows: [][][]byte{{v}}}
+			return view(st, res, 40, 4, gridCursor{})
+		}
+		null, empty, text := render(nil), render([]byte{}), render([]byte("NULL"))
 		if null == empty || null == text || empty == text {
-			t.Fatalf("cells collide: null=%q empty=%q text=%q", null, empty, text)
+			t.Fatal("NULL, '' and 'NULL' must render differently")
 		}
-		if empty != "" {
-			t.Errorf("empty string renders as %q, want blank", empty)
-		}
-	})
-
-	t.Run("row numbers, headers and values", func(t *testing.T) {
-		got := ansi.Strip(view(st, sheet(2, 2), 80, 10, gridCursor{}))
-		lines := strings.Split(got, "\n")
-		if !strings.Contains(lines[0], "col1") || !strings.Contains(lines[0], "col2") {
-			t.Errorf("header line = %q", lines[0])
-		}
-		if !strings.Contains(lines[1], "┼") {
-			t.Errorf("rule line = %q", lines[1])
-		}
-		if !strings.HasPrefix(strings.TrimSpace(lines[2]), "1 │ r1c1") {
-			t.Errorf("first row = %q, want the row number then the cells", lines[2])
+		if strings.Contains(strings.Split(ansi.Strip(empty), "\n")[1], "NULL") {
+			t.Error("an empty string must stay blank")
 		}
 	})
 
-	t.Run("exactly height lines; footer states count, time and position", func(t *testing.T) {
-		got := ansi.Strip(view(st, sheet(50, 1), 40, 8, gridCursor{row: 12, top: 10}))
+	t.Run("header has names and types; rows have numbers; no rules", func(t *testing.T) {
+		res := sheet(2, 2)
+		res.Types = []string{"int4", "text"}
+		lines := strings.Split(ansi.Strip(view(st, res, 80, 10, gridCursor{})), "\n")
+		if !strings.Contains(lines[0], "col1 int4") || !strings.Contains(lines[0], "col2 text") {
+			t.Errorf("header = %q", lines[0])
+		}
+		if !strings.HasPrefix(strings.TrimSpace(lines[1]), "1  ") {
+			t.Errorf("first row = %q, want the row number first", lines[1])
+		}
+		for _, l := range lines {
+			if strings.ContainsAny(l, "│┼─") {
+				t.Errorf("the sheet has no rules: %q", l)
+			}
+		}
+	})
+
+	t.Run("numbers are right-aligned", func(t *testing.T) {
+		res := db.Result{Columns: []string{"amount"}, Types: []string{"int8"},
+			Rows: [][][]byte{{[]byte("7")}, {[]byte("12345")}}}
+		lines := strings.Split(ansi.Strip(view(st, res, 40, 6, gridCursor{})), "\n")
+		if !strings.HasSuffix(strings.TrimRight(lines[1], " "), "    7") {
+			t.Errorf("row = %q, want 7 under the last digit of 12345", lines[1])
+		}
+	})
+
+	t.Run("every line spans the full width", func(t *testing.T) {
+		for i, l := range strings.Split(view(st, sheet(3, 1), 50, 8, gridCursor{}), "\n") {
+			if i > 0 && i < 4 && ansi.StringWidth(l) != 50 {
+				t.Errorf("row %d is %d cells wide, want 50", i, ansi.StringWidth(l))
+			}
+		}
+	})
+
+	t.Run("exactly height lines; footer states count and position", func(t *testing.T) {
+		res := sheet(50, 1)
+		got := ansi.Strip(st.grid(gridView{res: res, widths: st.colWidths(res), width: 60, height: 8,
+			cur: gridCursor{row: 12, top: 10}, focused: true}))
 		lines := strings.Split(got, "\n")
 		if len(lines) != 8 {
 			t.Fatalf("grid has %d lines, want 8", len(lines))
 		}
-		if !strings.Contains(got, "r11c1") || strings.Contains(got, "r10c1") || strings.Contains(got, "r16c1") {
-			t.Errorf("want rows 11-15 only:\n%s", got)
+		if !strings.Contains(got, "r11c1") || strings.Contains(got, "r10c1") || strings.Contains(got, "r17c1") {
+			t.Errorf("want rows 11-16 only:\n%s", got)
 		}
 		footer := lines[len(lines)-1]
-		for _, want := range []string{"50 rows", "row 13/50"} {
+		for _, want := range []string{"50 rows", "row 13 of 50"} {
 			if !strings.Contains(footer, want) {
 				t.Errorf("footer %q lacks %q", footer, want)
 			}
@@ -75,8 +101,7 @@ func TestGrid(t *testing.T) {
 	})
 
 	t.Run("columns scroll sideways", func(t *testing.T) {
-		res := sheet(1, 10)
-		got := ansi.Strip(view(st, res, 30, 6, gridCursor{left: 4, col: 4}))
+		got := ansi.Strip(view(st, sheet(1, 10), 30, 6, gridCursor{left: 4, col: 4}))
 		if strings.Contains(got, "col1 ") || !strings.Contains(got, "col5") {
 			t.Errorf("want columns from col5:\n%s", got)
 		}
@@ -87,7 +112,7 @@ func TestGrid(t *testing.T) {
 		}
 	})
 
-	t.Run("the cursor cell is drawn differently when focused", func(t *testing.T) {
+	t.Run("the cursor cell shows only when focused", func(t *testing.T) {
 		res := sheet(2, 2)
 		plain := st.grid(gridView{res: res, widths: st.colWidths(res), width: 80, height: 10})
 		focused := st.grid(gridView{res: res, widths: st.colWidths(res), width: 80, height: 10, focused: true})
@@ -101,13 +126,13 @@ func TestGrid(t *testing.T) {
 		if w := st.colWidths(res)[0]; w != maxColWidth {
 			t.Errorf("width = %d, want %d", w, maxColWidth)
 		}
-		if got := st.cell(res.Rows[0][0]); !strings.HasSuffix(got, "…") {
+		if got, _ := cellText(res.Rows[0][0]); !strings.HasSuffix(got, "…") {
 			t.Errorf("long cell not cut: %q", got)
 		}
 	})
 
 	t.Run("newlines in a value stay on one line", func(t *testing.T) {
-		if got := st.cell([]byte("a\nb")); strings.Contains(got, "\n") {
+		if got, _ := cellText([]byte("a\nb")); strings.Contains(got, "\n") {
 			t.Errorf("cell = %q", got)
 		}
 	})

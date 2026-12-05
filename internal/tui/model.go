@@ -18,6 +18,7 @@ import (
 
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/editor"
+	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/sqltext"
 	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/workspace"
@@ -39,6 +40,14 @@ type saver interface {
 	Save(workspace.Workspace) error
 }
 
+// queries is the saved-query library: named .sql files.
+type queries interface {
+	Save(slug, sql string) error
+	Load(slug string) (string, error)
+	Exists(slug string) bool
+	File(slug string) string
+}
+
 type pane int
 
 const (
@@ -48,8 +57,14 @@ const (
 
 // tab is one editor and the last result run from it.
 type tab struct {
-	id      int
-	name    string
+	id       int
+	name     string
+	saved    string // slug of the saved query this tab is linked to
+	savedSQL string // its text as last saved
+
+	hl      *sqltext.Highlighter
+	hlSrc   string // the text the tokens were made from
+	tokens  []editor.Token
 	ed      editor.Editor
 	result  db.Result
 	widths  []int
@@ -88,6 +103,14 @@ type saveTickMsg struct{ gen int }
 
 type savedMsg struct{ err error }
 
+// querySavedMsg ends a :w.
+type querySavedMsg struct {
+	tab        int
+	name, slug string
+	sql        string
+	err        error
+}
+
 // chrome is the lines outside the panes: tab bar, status bar, message line.
 const chrome = 3
 
@@ -100,7 +123,9 @@ type Model struct {
 	db        database
 	label     string
 	st        styles
-	store     saver // nil: tabs are not saved
+	store     saver   // nil: tabs are not saved
+	lib       queries // nil: no saved queries
+	closing   int     // id of a tab waiting for y/n before it closes
 	saveGen   int
 	saveAfter time.Duration // quiet time before saving
 
@@ -108,8 +133,12 @@ type Model struct {
 	cur    int // index into tabs
 	nextID int
 
-	focus pane
-	full  bool // output covers the editor
+	focus  pane
+	full   bool // output covers the editor
+	record bool // output shows one row at a time (psql's \x)
+
+	cellOpen bool // the selected cell is open in full
+	cellTop  int  // first line of the open cell shown
 
 	running    bool
 	runningTab int // tab id; 0 while a session command runs
@@ -133,15 +162,22 @@ type Model struct {
 }
 
 // New builds the screen for one session. label names it in the status bar;
-// ws is the saved tabs to restore, and store (may be nil) saves them.
-func New(d database, label string, ws workspace.Workspace, store saver) Model {
+// ws is the saved tabs to restore, store (may be nil) saves them, and lib
+// (may be nil) holds saved queries.
+func New(d database, label string, ws workspace.Workspace, store saver, lib queries) Model {
 	ti := textinput.New()
 	ti.Prompt = ":"
 	ti.SetVirtualCursor(false) // the terminal's own cursor, like the editor
-	m := Model{db: d, label: label, st: newStyles(theme.TokyoNight()), cmdline: ti, store: store, saveAfter: saveDelay, tx: db.TxIdle}
+	m := Model{db: d, label: label, st: newStyles(theme.TokyoNight()), cmdline: ti, store: store, lib: lib, saveAfter: saveDelay, tx: db.TxIdle}
 	for i, t := range ws.Tabs {
 		m.openTab(i, t.Name)
 		m.tab().ed.SetValue(t.SQL)
+		if t.Saved != "" && lib != nil {
+			// A saved query deleted or edited outside pgterm shows the dot.
+			if sql, err := lib.Load(t.Saved); err == nil {
+				m.tab().saved, m.tab().savedSQL = t.Saved, sql
+			}
+		}
 	}
 	if len(m.tabs) == 0 {
 		m.openTab(0, "")
@@ -154,7 +190,7 @@ func New(d database, label string, ws workspace.Workspace, store saver) Model {
 func (m Model) Workspace() workspace.Workspace {
 	ws := workspace.Workspace{Current: m.cur}
 	for _, t := range m.tabs {
-		ws.Tabs = append(ws.Tabs, workspace.Tab{Name: t.name, SQL: t.ed.Value()})
+		ws.Tabs = append(ws.Tabs, workspace.Tab{Name: t.name, SQL: t.ed.Value(), Saved: t.saved})
 	}
 	return ws
 }
@@ -180,7 +216,7 @@ func (m *Model) openTab(i int, name string) {
 	if name == "" {
 		name = fmt.Sprintf("Query %d", m.nextID)
 	}
-	t := tab{id: m.nextID, name: name, ed: ed}
+	t := tab{id: m.nextID, name: name, ed: ed, hl: sqltext.NewHighlighter()}
 	m.tabs = append(m.tabs[:i], append([]tab{t}, m.tabs[i:]...)...)
 	m.cur = i
 }
@@ -238,6 +274,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			t.result, t.err, t.elapsed = msg.result, msg.err, msg.elapsed
 			t.widths = m.st.colWidths(t.result)
 			t.grid = gridCursor{}
+			m.cellOpen = false
 		}
 		m.message = msg.note
 		var pgErr *pgconn.PgError
@@ -268,6 +305,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case txTickMsg:
 		if m.tx != db.TxIdle {
 			cmd = txTick()
+		}
+
+	case querySavedMsg:
+		if msg.err != nil {
+			m.message = m.st.err.Render("Not saved: " + msg.err.Error())
+			break
+		}
+		if t := m.tabByID(msg.tab); t != nil {
+			t.saved, t.savedSQL, t.name = msg.slug, msg.sql, msg.name
+			m.message = "Saved " + m.lib.File(msg.slug)
 		}
 
 	case flashEndMsg:
@@ -305,15 +352,25 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.cmdActive {
 		return m.cmdKey(k)
 	}
+	if m.cellOpen {
+		return m.cellKey(k.String())
+	}
+	if m.closing != 0 {
+		return m.confirmClose(k.String())
+	}
+	if m.tabKey(k.String()) {
+		return nil
+	}
 	switch k.String() {
+	case "ctrl+s":
+		return m.ctrlS()
 	case "ctrl+c":
 		return m.interrupt()
 	case "ctrl+enter", "ctrl+r":
 		return m.run()
 	}
 	if m.focus == paneOutput {
-		m.outputKey(k.String())
-		return nil
+		return m.outputKey(k.String())
 	}
 	if k.String() == "ctrl+j" {
 		m.focus = paneOutput
@@ -339,11 +396,97 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		if n := t.ed.Count(); n >= 1 && n <= len(m.tabs) {
 			m.cur = n - 1
 		}
+	case editor.Format:
+		m.format()
 	case editor.Yanked:
 		id, seq := t.id, t.ed.FlashSeq()
 		return tea.Tick(flashTime, func(time.Time) tea.Msg { return flashEndMsg{tab: id, seq: seq} })
 	}
 	return nil
+}
+
+// confirmClose answers "close this unsaved tab?".
+func (m *Model) confirmClose(key string) tea.Cmd {
+	id := m.closing
+	m.closing = 0
+	m.message = ""
+	if m.tab().id != id {
+		return nil
+	}
+	switch key {
+	case "y":
+		m.closeTab(true)
+	case "ctrl+s":
+		return m.ctrlS()
+	}
+	return nil
+}
+
+// ctrlS saves a tab that is already a saved query; a new one first asks for
+// a name on the command line, suggesting the tab's own.
+func (m *Model) ctrlS() tea.Cmd {
+	if m.tab().saved != "" {
+		return m.saveQuery("", false)
+	}
+	m.cmdActive = true
+	m.cmdline.SetValue("w " + m.tab().name)
+	m.cmdline.CursorEnd()
+	return m.cmdline.Focus()
+}
+
+// saveQuery saves the current tab as a named query (:w [name], Ctrl+S).
+// With no name it reuses the tab's saved query, else the tab's own name.
+// Saving under a name that already belongs to another file needs force.
+func (m *Model) saveQuery(name string, force bool) tea.Cmd {
+	t := m.tab()
+	if m.lib == nil {
+		m.message = m.st.err.Render("Saved queries are not available.")
+		return nil
+	}
+	slug := t.saved
+	switch {
+	case name != "":
+		slug = library.Slug(name)
+	case slug == "":
+		name = t.name
+		slug = library.Slug(name)
+	default:
+		name = t.name
+	}
+	switch {
+	case slug == "":
+		m.message = m.st.err.Render(":w needs a name with letters or digits")
+		return nil
+	case slug != t.saved && m.lib.Exists(slug) && !force:
+		m.message = m.st.err.Render(m.lib.File(slug) + " exists: :w! " + name + " replaces it")
+		return nil
+	}
+	lib, id, sql := m.lib, t.id, t.ed.Value()
+	return func() tea.Msg {
+		return querySavedMsg{tab: id, name: name, slug: slug, sql: sql, err: lib.Save(slug, sql)}
+	}
+}
+
+// tabKey handles the tab keys, which work in every pane and mode.
+func (m *Model) tabKey(key string) bool {
+	switch key {
+	case "ctrl+t":
+		m.openTab(m.cur+1, "")
+		m.focus = paneEditor
+	case "ctrl+w":
+		m.closeTab(false)
+	case "alt+right", "alt+l":
+		m.cur = (m.cur + 1) % len(m.tabs)
+	case "alt+left", "alt+h":
+		m.cur = (m.cur + len(m.tabs) - 1) % len(m.tabs)
+	case "alt+1", "alt+2", "alt+3", "alt+4", "alt+5", "alt+6", "alt+7", "alt+8", "alt+9":
+		if n := int(key[len(key)-1] - '0'); n <= len(m.tabs) {
+			m.cur = n - 1
+		}
+	default:
+		return false
+	}
+	return true
 }
 
 // interrupt is Ctrl+C: cancel the running query, else quit as :q does.
@@ -419,8 +562,14 @@ func (m *Model) execute(line string) tea.Cmd {
 			return nil
 		}
 		m.tab().name = arg
-	case "tabc", "tabclose", "tabc!", "tabclose!":
-		m.closeTab()
+	case "tabc", "tabclose":
+		m.closeTab(false)
+	case "tabc!", "tabclose!":
+		m.closeTab(true)
+	case "w", "w!":
+		return m.saveQuery(arg, name == "w!")
+	case "fmt", "format":
+		m.format()
 	case "tabn", "tabnext":
 		m.cur = (m.cur + 1) % len(m.tabs)
 	case "tabp", "tabprevious", "tabN", "tabNext":
@@ -509,20 +658,61 @@ func txTick() tea.Cmd {
 	return tea.Tick(time.Second, func(time.Time) tea.Msg { return txTickMsg{} })
 }
 
-func (m *Model) closeTab() {
+// dirty reports a tab whose SQL is not saved as a query, or has changed
+// since: the dot in the tab bar. Empty tabs are never dirty.
+func (t tab) dirty() bool {
+	v := t.ed.Value()
+	return strings.TrimSpace(v) != "" && (t.saved == "" || v != t.savedSQL)
+}
+
+// closeTab closes the current tab; a dirty one asks first unless forced.
+func (m *Model) closeTab(force bool) {
 	switch {
 	case len(m.tabs) == 1:
 		m.message = m.st.err.Render("Cannot close the last tab. :q quits.")
 	case m.running && m.runningTab == m.tab().id:
 		m.message = m.st.err.Render("A query is running in this tab.")
+	case m.tab().dirty() && !force:
+		m.closing = m.tab().id
+		m.message = m.st.warn.Render(m.tab().name+" is not saved as a query.") + " y close · n keep · ctrl+s save"
 	default:
 		m.tabs = append(m.tabs[:m.cur], m.tabs[m.cur+1:]...)
 		m.cur = min(m.cur, len(m.tabs)-1)
 	}
 }
 
+// cellKey handles the open cell: scroll, copy, close.
+func (m *Model) cellKey(key string) tea.Cmd {
+	switch key {
+	case "esc", "q", "enter":
+		m.cellOpen = false
+	case "j", "down":
+		m.cellTop++
+	case "k", "up":
+		m.cellTop--
+	case "y":
+		return m.copyCell()
+	}
+	return nil
+}
+
+// copyCell sends the selected cell to the terminal's clipboard (OSC 52).
+// Delivery cannot be confirmed, so the message says "sent".
+func (m *Model) copyCell() tea.Cmd {
+	v, ok := cellValue(m.tab().result, m.tab().grid)
+	switch {
+	case !ok:
+		return nil
+	case v == nil:
+		m.message = "The cell is NULL: nothing to copy."
+		return nil
+	}
+	m.message = "Sent the cell to the terminal clipboard."
+	return tea.SetClipboard(string(v))
+}
+
 // outputKey moves the grid's cell cursor; layout() then scrolls to it.
-func (m *Model) outputKey(key string) {
+func (m *Model) outputKey(key string) tea.Cmd {
 	pending := m.outKey
 	m.outKey = ""
 	_, out := m.split()
@@ -534,6 +724,14 @@ func (m *Model) outputKey(key string) {
 		m.focus, m.full = paneEditor, false
 	case "f":
 		m.full = !m.full
+	case "enter":
+		if _, ok := cellValue(m.tab().result, *g); ok {
+			m.cellOpen, m.cellTop = true, 0
+		}
+	case "x":
+		m.record = !m.record
+	case "y":
+		return m.copyCell()
 	case "j", "down":
 		g.row++
 	case "k", "up":
@@ -559,6 +757,7 @@ func (m *Model) outputKey(key string) {
 			m.outKey = "g"
 		}
 	}
+	return nil
 }
 
 // layout pushes sizes and focus into every tab's editor and keeps the output
@@ -571,7 +770,40 @@ func (m *Model) layout() {
 			t.ed.SetSize(m.width, ed)
 		}
 		t.ed.SetFocused(i == m.cur && m.focus == paneEditor && !m.cmdActive)
+		if v := t.ed.Value(); i == m.cur && v != t.hlSrc {
+			t.hlSrc, t.tokens = v, nil
+			for _, s := range t.hl.Spans(v) {
+				t.tokens = append(t.tokens, editor.Token{Start: s.Start, End: s.End, Kind: int(s.Kind)})
+			}
+		}
 		t.grid = fitCursor(t.grid, len(t.result.Rows), t.widths, m.width, out)
+	}
+}
+
+// format lays out the selection, or the statement under the cursor, in
+// place as one undo step. When the formatter would change the query itself,
+// the text stays as it was.
+func (m *Model) format() {
+	ed := &m.tab().ed
+	value := ed.Value()
+	start, end, ok := ed.Selection()
+	if !ok {
+		st, found := sqltext.At(sqltext.Split(value), ed.Offset())
+		if !found {
+			m.message = "Nothing to format."
+			return
+		}
+		start, end = st.Start, st.End
+	}
+	out, err := sqltext.Format(value[start:end])
+	switch {
+	case err != nil:
+		m.message = m.st.err.Render("Not formatted: " + err.Error() + ". The SQL is unchanged.")
+	case out == value[start:end]:
+		m.message = "Already formatted."
+	default:
+		ed.ReplaceRange(start, end, out)
+		m.message = "Formatted. u undoes it."
 	}
 }
 
@@ -664,11 +896,11 @@ func (m Model) hint() string {
 	}
 	switch mode := m.tabs[m.cur].ed.Mode(); {
 	case m.focus == paneOutput:
-		return "hjkl move · gg/G first/last row · 0/$ first/last column · f full size · ctrl+k editor"
+		return "arrows/hjkl move · ⏎ view · x record · y copy · f full · esc editor"
 	case mode == editor.Insert:
 		return "esc normal · " + run + " run"
 	case mode == editor.Normal:
-		return "i insert · enter run · v/V select · :tabnew · gt next tab · ctrl+j output"
+		return "i insert · enter run · ctrl+t new tab · ctrl+w close · alt+h/l switch · ctrl+j output"
 	default:
 		return run + " run selection · y yank · d delete · esc cancel"
 	}
@@ -682,6 +914,8 @@ func (m Model) output(width, height int) string {
 		return m.st.dim.Render(fmt.Sprintf("running… %.1fs", time.Since(m.started).Seconds()))
 	case t.err != nil:
 		return m.st.err.Render(errorText(t.err))
+	case len(t.result.Columns) > 0 && m.record:
+		return m.st.recordView(t.result, t.grid, width, height)
 	case len(t.result.Columns) > 0:
 		return m.st.grid(gridView{
 			res: t.result, widths: t.widths, width: width, height: height,
@@ -718,12 +952,13 @@ func errorText(err error) string {
 
 func (m Model) highlight() editor.Highlight {
 	ed := m.tabs[m.cur].ed
+	tokens := m.tabs[m.cur].tokens
 	if _, _, sel := ed.Selection(); sel {
-		return editor.Highlight{}
+		return editor.Highlight{Tokens: tokens}
 	}
 	stmts := sqltext.Split(ed.Value())
 	st, ok := sqltext.At(stmts, ed.Offset())
-	return editor.Highlight{Start: st.Start, End: st.End, On: ok, DimOthers: len(stmts) > 1}
+	return editor.Highlight{Start: st.Start, End: st.End, On: ok, DimOthers: len(stmts) > 1, Tokens: tokens}
 }
 
 // tabBar draws the tabs as pages across the top. When they overflow, tabs
@@ -731,10 +966,13 @@ func (m Model) highlight() editor.Highlight {
 func (m Model) tabBar() string {
 	labels := make([]string, len(m.tabs))
 	for i, t := range m.tabs {
+		style := m.st.tabOther
 		if i == m.cur {
-			labels[i] = m.st.tabCurrent.Render(" " + t.name + " ")
-		} else {
-			labels[i] = m.st.tabOther.Render(" " + t.name + " ")
+			style = m.st.tabCurrent
+		}
+		labels[i] = style.Render(" " + t.name + " ")
+		if t.dirty() {
+			labels[i] += style.Foreground(m.st.theme.CursorLineNr).Render("● ")
 		}
 	}
 	sep := m.st.border.Render("│")
@@ -826,7 +1064,17 @@ func (m Model) View() tea.View {
 		parts = append(parts, ansi.Truncate(m.st.dim.Render(m.hint()), m.width, "…"))
 	}
 
-	v := tea.NewView(lipgloss.JoinVertical(lipgloss.Left, parts...))
+	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	if m.cellOpen {
+		box := m.st.cellBox(t.result, t.grid, m.width, m.height, m.cellTop)
+		x := max((m.width-lipgloss.Width(box))/2, 0)
+		y := max((m.height-lipgloss.Height(box))/2, 0)
+		content = lipgloss.NewCompositor(
+			lipgloss.NewLayer(content),
+			lipgloss.NewLayer(box).X(x).Y(y).Z(1),
+		).Render()
+	}
+	v := tea.NewView(content)
 	v.AltScreen = true
 	v.BackgroundColor = m.st.theme.Bg
 	v.ForegroundColor = m.st.theme.Fg
@@ -837,6 +1085,7 @@ func (m Model) View() tea.View {
 			c.Shape = tea.CursorBar
 			v.Cursor = c
 		}
+	case m.cellOpen:
 	case m.focus == paneEditor && !m.full && ed > 0:
 		x, y := t.ed.ScreenCursor()
 		c := tea.NewCursor(x, y+1) // below the tab bar

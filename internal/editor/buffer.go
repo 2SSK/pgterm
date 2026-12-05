@@ -146,6 +146,20 @@ func (b *buffer) flat() []rune {
 	return out
 }
 
+// posAt is the position of byte offset off in String(), clamped to the end.
+func (b *buffer) posAt(off int) pos {
+	for r, l := range b.lines {
+		n := len(string(l))
+		if off <= n {
+			col := len([]rune(string(l)[:max(off, 0)]))
+			return pos{r, col}
+		}
+		off -= n + 1
+	}
+	last := b.lastRow()
+	return pos{last, b.lineLen(last)}
+}
+
 func (b *buffer) toFlat(p pos) int {
 	n := 0
 	for i := 0; i < p.row; i++ {

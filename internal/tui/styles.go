@@ -4,6 +4,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/2SSK/pgterm/internal/editor"
+	"github.com/2SSK/pgterm/internal/sqltext"
 	"github.com/2SSK/pgterm/internal/theme"
 )
 
@@ -21,6 +22,7 @@ type styles struct {
 	read   lipgloss.Style
 	write  lipgloss.Style
 	failed lipgloss.Style
+	warn   lipgloss.Style // a question that needs an answer
 
 	cursorCell lipgloss.Style // the selected cell of the grid
 
@@ -44,6 +46,7 @@ func newStyles(t theme.Theme) styles {
 		read:   status.Foreground(t.Read).Padding(0, 1),
 		write:  status.Foreground(t.Write).Bold(true).Padding(0, 1),
 		failed: status.Foreground(t.Error).Bold(true).Padding(0, 1),
+		warn:   lipgloss.NewStyle().Foreground(t.Write).Bold(true),
 
 		cursorCell: lipgloss.NewStyle().Background(t.Selection).Foreground(t.CursorLineNr).Bold(true),
 
@@ -56,6 +59,18 @@ func newStyles(t theme.Theme) styles {
 			Other:        lipgloss.NewStyle().Foreground(t.Dim),
 			Selection:    lipgloss.NewStyle().Background(t.Selection),
 			Flash:        lipgloss.NewStyle().Background(t.CursorLineNr).Foreground(t.ModeFg),
+			// indexed by sqltext.Kind
+			Syntax: []lipgloss.Style{
+				sqltext.Plain:    lipgloss.NewStyle(),
+				sqltext.Keyword:  lipgloss.NewStyle().Foreground(t.Keyword),
+				sqltext.String:   lipgloss.NewStyle().Foreground(t.String),
+				sqltext.Number:   lipgloss.NewStyle().Foreground(t.Number),
+				sqltext.Comment:  lipgloss.NewStyle().Foreground(t.Comment).Italic(true),
+				sqltext.Operator: lipgloss.NewStyle().Foreground(t.Operator),
+				sqltext.Function: lipgloss.NewStyle().Foreground(t.Function),
+				sqltext.Type:     lipgloss.NewStyle().Foreground(t.SQLType),
+				sqltext.Variable: lipgloss.NewStyle().Foreground(t.Variable),
+			},
 		},
 	}
 }

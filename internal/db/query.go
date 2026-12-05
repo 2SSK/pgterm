@@ -2,9 +2,22 @@ package db
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgtype"
 )
+
+// types names the built-in types by OID; read-only after start, so safe to
+// share.
+var types = pgtype.NewMap()
+
+func typeName(oid uint32) string {
+	if t, ok := types.TypeForOID(oid); ok {
+		return t.Name
+	}
+	return strconv.FormatUint(uint64(oid), 10)
+}
 
 // Query runs one statement with the extended protocol. Several statements in
 // sql are refused by the server (42601).
@@ -37,8 +50,10 @@ func (db *DB) Batch(ctx context.Context, sql string) (Result, error) {
 func read(rr *pgconn.ResultReader) (Result, error) {
 	fields := rr.FieldDescriptions()
 	columns := make([]string, len(fields))
+	names := make([]string, len(fields))
 	for i, field := range fields {
 		columns[i] = field.Name
+		names[i] = typeName(field.DataTypeOID)
 	}
 
 	var rows [][][]byte
@@ -58,5 +73,5 @@ func read(rr *pgconn.ResultReader) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Columns: columns, Rows: rows, Tag: tag.String()}, nil
+	return Result{Columns: columns, Types: names, Rows: rows, Tag: tag.String()}, nil
 }
