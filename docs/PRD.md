@@ -143,6 +143,7 @@ These are targets, not measurements.
 | D5 | Passwords: env var / `~/.pgpass` only, or also typed in the TUI and kept in memory? | **OPEN** · Recommendation: env var and pgpass only (the demo form has only `password_env`) |
 | D6 | Saved queries auto-run: always, or only reads? | **OPEN** · Recommendation: auto-run in READ mode (the server enforces read-only); in WRITE mode paste and ask, regardless of what the SQL looks like |
 | D7 | XLSX library and number cells | **OPEN** · Recommendation: `excelize/v2` stream writer; numeric cells only when the value round-trips exactly, else text |
+| D8 | `\copy` (client-side COPY to and from local files via pgconn `CopyFrom`/`CopyTo`): reverse the non-goal? | **OPEN** · Recommendation: yes, in layer 4, read-only direction (`\copy (query) to file`) first; `from file` needs write mode and follows D1 |
 | – | Remove `pgterm run` | Decided |
 | – | Step-by-step feature is named Runbook | Decided |
 | – | Runbook is the last layer. Gate: the manual `BEGIN` / `SAVEPOINT` / COPY flow done in pgterm about five times on real changes, and a recurring pain named | Decided |
@@ -150,6 +151,7 @@ These are targets, not measurements.
 | – | `Ctrl+c`: layer 1 quits; from layer 3 it cancels a running query and behaves like `:q` when idle | Decided |
 | – | Layer 1 connects read-only (`default_transaction_read_only=on`) | Decided |
 | – | Two config files: `config.yaml`, `connections.yaml` | Decided |
+| – | Editor: pgterm's own vim grammar in `internal/editor`; no embedded vim or neovim | Decided |
 | – | Name `pgterm`, Apache-2.0, PostgreSQL 15–19 | Decided earlier |
 
 Where another document must assume an answer to stay coherent, it says so and cites the decision ID.

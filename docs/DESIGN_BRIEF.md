@@ -10,9 +10,8 @@ Closer to a clean nvim window than a dashboard. Whitespace separates things. No 
 
 | Region | Contents |
 |---|---|
-| Top line | Tabs `1:local-dev  2:prod-main` (current underlined), then right-aligned `PROD ·` (prod only), mode, transaction |
 | Editor (~70%) | Line numbers, SQL. Dimmed when output has focus. Replaced by the runbook view during a runbook |
-| Status bar | `scratch.sql · NORMAL` (or `INSERT`, `OUTPUT`, runbook file) · `user@host:port/db via bastion` · `1/2` |
+| Status bar | A coloured band between editor and output: mode block (`NORMAL` blue, `INSERT` green, `VISUAL`/`V-LINE` purple, `OUTPUT` cyan) · `scratch · user@host:port/db via bastion` · right-aligned `PROD ·` (prod only), access mode, transaction. Tabs join it in the connections layer. There is no top line |
 | Output (~30%) | Grid, command tag, error, or connect layers; footer `N rows · ms · row r col c · name (type)` |
 | Message line | Last message, else hints for the focused pane; `:` turns it into the command line |
 
@@ -41,7 +40,7 @@ A mismatched typed word clears the field and says `did not match`. Production na
 
 ## 5. Color
 
-Use the terminal's 16 ANSI colors and background so the user's theme applies. The demo's palette is illustrative only.
+Default theme: tokyonight (night). `theme: terminal` in `config.yaml` uses only the 16 ANSI colours so the terminal's own theme applies; individual roles can be overridden with hex colours. Code styles by role (`internal/theme`), never by literal colour.
 
 | Role | Style |
 |---|---|
