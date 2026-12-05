@@ -21,12 +21,23 @@ type Result struct {
 	Tag     string
 }
 
+// Option adjusts the connection settings parsed from the DSN.
+type Option func(*pgconn.Config)
+
+// WithPassword supplies a password the DSN, PGPASSWORD and ~/.pgpass did not.
+func WithPassword(password string) Option {
+	return func(c *pgconn.Config) { c.Password = password }
+}
+
 // Connect opens a read-only session: the server refuses writes with SQLSTATE
 // 25006. This is a guardrail against accidents, not a security boundary.
-func Connect(ctx context.Context, dsn string) (*DB, error) {
+func Connect(ctx context.Context, dsn string, opts ...Option) (*DB, error) {
 	cfg, err := pgconn.ParseConfig(dsn)
 	if err != nil {
 		return nil, fmt.Errorf("parse dsn: %w", err)
+	}
+	for _, opt := range opts {
+		opt(cfg)
 	}
 	cfg.RuntimeParams["default_transaction_read_only"] = "on"
 	cfg.RuntimeParams["application_name"] = "pgterm"

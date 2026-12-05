@@ -31,7 +31,7 @@ func view(st styles, res db.Result, width, height int, cur gridCursor) string {
 }
 
 func TestGrid(t *testing.T) {
-	st := newStyles(theme.TokyoNight())
+	st := newStyles(theme.TokyoNight(), "NULL")
 
 	t.Run("NULL, empty string and the text NULL all look different", func(t *testing.T) {
 		render := func(v []byte) string {
@@ -126,13 +126,13 @@ func TestGrid(t *testing.T) {
 		if w := st.colWidths(res)[0]; w != maxColWidth {
 			t.Errorf("width = %d, want %d", w, maxColWidth)
 		}
-		if got, _ := cellText(res.Rows[0][0]); !strings.HasSuffix(got, "…") {
+		if got, _ := st.cellText(res.Rows[0][0]); !strings.HasSuffix(got, "…") {
 			t.Errorf("long cell not cut: %q", got)
 		}
 	})
 
 	t.Run("newlines in a value stay on one line", func(t *testing.T) {
-		if got, _ := cellText([]byte("a\nb")); strings.Contains(got, "\n") {
+		if got, _ := st.cellText([]byte("a\nb")); strings.Contains(got, "\n") {
 			t.Errorf("cell = %q", got)
 		}
 	})

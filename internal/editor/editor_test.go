@@ -3,6 +3,7 @@ package editor
 import (
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -304,5 +305,50 @@ func TestReplaceRange(t *testing.T) {
 	}
 	if keys(t, e, "f=") == Format {
 		t.Error("f= is a find, not a format")
+	}
+}
+
+func TestRelativeNumber(t *testing.T) {
+	e := newWith("a\nb\nc\nd")
+	e.SetRelativeNumber(true)
+	keys(t, e, "jj")
+	nums := []string{}
+	for _, l := range strings.Split(ansi.Strip(e.View(Highlight{})), "\n")[:4] {
+		nums = append(nums, strings.Fields(l)[0])
+	}
+	if strings.Join(nums, " ") != "2 1 3 1" {
+		t.Errorf("numbers = %v, want distances with the cursor line absolute (2 1 3 1)", nums)
+	}
+}
+
+func TestInsertEscape(t *testing.T) {
+	clock := time.Unix(0, 0)
+	e := newWith("")
+	e.now = func() time.Time { return clock }
+	e.SetInsertEscape("jk")
+
+	keys(t, e, "iab")
+	keys(t, e, "j")
+	clock = clock.Add(200 * time.Millisecond)
+	keys(t, e, "k")
+	if e.Mode() != Normal || e.Value() != "ab" {
+		t.Fatalf("jk typed quickly leaves insert mode: mode=%v value=%q", e.Mode(), e.Value())
+	}
+	if r, c := e.Cursor(); r != 0 || c != 1 {
+		t.Errorf("cursor = %d,%d, want on the last typed character", r, c)
+	}
+
+	keys(t, e, "A")
+	keys(t, e, "j")
+	clock = clock.Add(2 * time.Second)
+	keys(t, e, "k")
+	if e.Mode() != Insert || e.Value() != "abjk" {
+		t.Errorf("jk typed slowly is text: mode=%v value=%q", e.Mode(), e.Value())
+	}
+	keys(t, e, "jx")
+	clock = clock.Add(100 * time.Millisecond)
+	keys(t, e, "k")
+	if e.Value() != "abjkjxk" {
+		t.Errorf("another key between j and k breaks the sequence: %q", e.Value())
 	}
 }

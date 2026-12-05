@@ -48,9 +48,9 @@ func isNumeric(res db.Result, col int) bool {
 // cellText is a value as one line, cut to the column cap. NULL is reported
 // separately so it can be drawn as a dim word: an empty string stays blank
 // and the text "NULL" stays plain, so the three never look alike.
-func cellText(v []byte) (text string, null bool) {
+func (st styles) cellText(v []byte) (text string, null bool) {
 	if v == nil {
-		return "NULL", true
+		return st.nullText, true
 	}
 	s := strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵", "\t", " ").Replace(string(v))
 	return ansi.Truncate(s, maxColWidth, "…"), false
@@ -77,7 +77,7 @@ func (st styles) colWidths(res db.Result) []int {
 	for _, row := range res.Rows {
 		for i := range w {
 			if i < len(row) {
-				text, _ := cellText(row[i])
+				text, _ := st.cellText(row[i])
 				w[i] = max(w[i], ansi.StringWidth(text))
 			}
 		}
@@ -233,7 +233,7 @@ func (st styles) grid(v gridView) string {
 			if col < len(row) {
 				val = row[col]
 			}
-			text, null := cellText(val)
+			text, null := st.cellText(val)
 			cell := fit(text, v.widths[col], isNumeric(res, col) && !null)
 			switch {
 			case current && col == c.col:

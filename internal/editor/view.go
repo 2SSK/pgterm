@@ -117,7 +117,11 @@ func (e Editor) View(h Highlight) string {
 			out = append(out, "")
 			continue
 		}
-		num := fmt.Sprintf("%*d ", g-1, row+1)
+		n := row + 1
+		if e.relative && row != e.cur.row {
+			n = max(row-e.cur.row, e.cur.row-row)
+		}
+		num := fmt.Sprintf("%*d ", g-1, n)
 		if row == e.cur.row && e.focused {
 			num = e.styles.CursorLineNr.Render(num)
 		} else {

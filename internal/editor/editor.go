@@ -8,6 +8,8 @@
 package editor
 
 import (
+	"time"
+
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 )
@@ -73,12 +75,33 @@ type Editor struct {
 	focused       bool
 	styles        Styles
 	boldSyntax    []lipgloss.Style // Styles.Syntax, bold: the statement that will run
+
+	relative bool      // relative line numbers
+	escape   []rune    // two insert-mode keys that act as Esc, e.g. "jk"
+	pendEsc  time.Time // when the first escape key was typed; zero if not
+	now      func() time.Time
+}
+
+// escapeWindow is how quickly the second escape key must follow the first,
+// like vim's timeoutlen.
+const escapeWindow = time.Second
+
+// SetRelativeNumber turns relative line numbers on or off.
+func (e *Editor) SetRelativeNumber(on bool) { e.relative = on }
+
+// SetInsertEscape sets two keys that leave insert mode when typed within a
+// second of each other, e.g. "jk". An empty string turns it off.
+func (e *Editor) SetInsertEscape(keys string) {
+	e.escape = nil
+	if r := []rune(keys); len(r) == 2 {
+		e.escape = r
+	}
 }
 
 func New() Editor {
 	// At least 1×1 from the start: Bubble Tea draws once before the first
 	// window size arrives, and a zero height breaks the scroll arithmetic.
-	e := Editor{buf: newBuffer(""), width: 1, height: 1, focused: true}
+	e := Editor{buf: newBuffer(""), width: 1, height: 1, focused: true, now: time.Now}
 	e.SetStyles(DefaultStyles())
 	return e
 }

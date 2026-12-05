@@ -10,12 +10,13 @@ import (
 
 // styles is every lipgloss style the screen uses, built once from a theme.
 type styles struct {
-	theme  theme.Theme
-	dim    lipgloss.Style
-	null   lipgloss.Style
-	header lipgloss.Style
-	border lipgloss.Style
-	err    lipgloss.Style
+	theme    theme.Theme
+	nullText string // how SQL NULL reads, drawn with null
+	dim      lipgloss.Style
+	null     lipgloss.Style
+	header   lipgloss.Style
+	border   lipgloss.Style
+	err      lipgloss.Style
 
 	status lipgloss.Style // the bar's background and text
 	mode   lipgloss.Style // the mode block, background set per mode
@@ -32,21 +33,22 @@ type styles struct {
 	editor editor.Styles
 }
 
-func newStyles(t theme.Theme) styles {
+func newStyles(t theme.Theme, nullText string) styles {
 	status := lipgloss.NewStyle().Background(t.StatusBg).Foreground(t.StatusFg)
 	return styles{
-		theme:  t,
-		dim:    lipgloss.NewStyle().Foreground(t.Dim),
-		null:   lipgloss.NewStyle().Foreground(t.Dim).Italic(true),
-		header: lipgloss.NewStyle().Foreground(t.Header).Bold(true),
-		border: lipgloss.NewStyle().Foreground(t.Border),
-		err:    lipgloss.NewStyle().Foreground(t.Error).Bold(true),
-		status: status,
-		mode:   lipgloss.NewStyle().Foreground(t.ModeFg).Bold(true).Padding(0, 1),
-		read:   status.Foreground(t.Read).Padding(0, 1),
-		write:  status.Foreground(t.Write).Bold(true).Padding(0, 1),
-		failed: status.Foreground(t.Error).Bold(true).Padding(0, 1),
-		warn:   lipgloss.NewStyle().Foreground(t.Write).Bold(true),
+		theme:    t,
+		nullText: nullText,
+		dim:      lipgloss.NewStyle().Foreground(t.Dim),
+		null:     lipgloss.NewStyle().Foreground(t.Dim).Italic(true),
+		header:   lipgloss.NewStyle().Foreground(t.Header).Bold(true),
+		border:   lipgloss.NewStyle().Foreground(t.Border),
+		err:      lipgloss.NewStyle().Foreground(t.Error).Bold(true),
+		status:   status,
+		mode:     lipgloss.NewStyle().Foreground(t.ModeFg).Bold(true).Padding(0, 1),
+		read:     status.Foreground(t.Read).Padding(0, 1),
+		write:    status.Foreground(t.Write).Bold(true).Padding(0, 1),
+		failed:   status.Foreground(t.Error).Bold(true).Padding(0, 1),
+		warn:     lipgloss.NewStyle().Foreground(t.Write).Bold(true),
 
 		cursorCell: lipgloss.NewStyle().Background(t.Selection).Foreground(t.CursorLineNr).Bold(true),
 

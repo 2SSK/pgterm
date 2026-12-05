@@ -1,28 +1,119 @@
 package config
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
-func TestLoadMissingDSN(t *testing.T) {
-	t.Setenv("PGTERM_DSN", "")
+func write(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
 
-	_, err := Load()
+func TestFirstRunWritesTheTemplate(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "pgterm", "config.toml")
+	cfg, created, err := Load(path)
+	if err != nil || !created {
+		t.Fatalf("created=%v err=%v", created, err)
+	}
+	if cfg.Main.Theme != "tokyonight" || cfg.Main.NullString != "NULL" {
+		t.Errorf("defaults = %+v", cfg.Main)
+	}
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the template must be a private file: %v %v", info, err)
+	}
+	data, _ := os.ReadFile(path)
+	for _, want := range []string{"[main]", "theme", "[editor]", "relative_number", "insert_escape", "[colors]", "[connections.", "password_command"} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("template lacks %q", want)
+		}
+	}
 
-	if err == nil {
-		t.Fatal("exptected error when PGTERM_DSN is unset")
+	again, created, err := Load(path)
+	if err != nil || created || again.Main.Theme != "tokyonight" {
+		t.Errorf("the template must load as the defaults: created=%v err=%v", created, err)
 	}
 }
 
-func TestLoadValidDSN(t *testing.T) {
-	want := "postgres://postgres:password@localhost:5432/testdb"
+func TestLoad(t *testing.T) {
+	cfg, _, err := Load(write(t, `
+[main]
+theme = "terminal"
+null_string = "∅"
+default_connection = "local"
 
-	t.Setenv("PGTERM_DSN", want)
+[editor]
+relative_number = true
+insert_escape = "jk"
 
-	cfg, err := Load()
+[colors]
+keyword = "#ff0000"
+error = "1"
+
+[connections.local]
+url = "postgres://ssk@localhost:5432/testdb"
+
+[connections.prod]
+url = "postgres://app@db.internal/app"
+password_command = "pass show db/prod"
+`))
 	if err != nil {
-		t.Fatalf("Load() returned expected error: %v", err)
+		t.Fatal(err)
 	}
+	if cfg.Main.Theme != "terminal" || cfg.Main.NullString != "∅" || !cfg.Editor.RelativeNumber || cfg.Editor.InsertEscape != "jk" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+	if cfg.Colors["keyword"] != "#ff0000" || len(cfg.Connections) != 2 || cfg.Connections["prod"].PasswordCommand != "pass show db/prod" {
+		t.Errorf("cfg = %+v", cfg)
+	}
+}
 
-	if cfg.PgtermDsn != want {
-		t.Errorf("DSN = %q, want %q", cfg.PgtermDsn, want)
+func TestLoadRefuses(t *testing.T) {
+	tests := []struct {
+		name, body, want string
+	}{
+		{"a typo in a key", "[editor]\nrelativ_number = true\n", "unknown key editor.relativ_number"},
+		{"bad TOML", "[main]\ntheme =\n", "line 2"},
+		{"wrong type", "[editor]\nrelative_number = \"yes\"\n", "relative_number"},
+		{"unknown theme", "[main]\ntheme = \"dracula\"\n", `theme "dracula"`},
+		{"empty null_string", "[main]\nnull_string = \"\"\n", "null_string"},
+		{"insert_escape of one key", "[editor]\ninsert_escape = \"j\"\n", "insert_escape"},
+		{"unknown colour role", "[colors]\nkeywords = \"#fff000\"\n", `colour role "keywords"`},
+		{"bad colour", "[colors]\nkeyword = \"purple\"\n", `"purple"`},
+		{"connection without url", "[connections.x]\npassword_command = \"x\"\n", "connections.x: url is required"},
+		{"password in the url", "[connections.x]\nurl = \"postgres://u:secret@h/db\"\n", "password"},
+		{"password in key=value form", "[connections.x]\nurl = \"host=h password=secret\"\n", "password"},
+		{"unknown default", "[main]\ndefault_connection = \"nope\"\n", `default_connection "nope"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := write(t, tt.body)
+			_, _, err := Load(path)
+			if err == nil {
+				t.Fatal("want an error")
+			}
+			if !strings.Contains(err.Error(), tt.want) || !strings.Contains(err.Error(), path) {
+				t.Errorf("error %q must name the file and contain %q", err, tt.want)
+			}
+		})
+	}
+}
+
+func TestDefaultPath(t *testing.T) {
+	t.Setenv("XDG_CONFIG_HOME", "/xdg")
+	if p, _ := DefaultPath(); p != "/xdg/pgterm/config.toml" {
+		t.Errorf("DefaultPath = %q", p)
+	}
+	t.Setenv("XDG_CONFIG_HOME", "")
+	t.Setenv("HOME", "/home/u")
+	if p, _ := DefaultPath(); p != "/home/u/.config/pgterm/config.toml" {
+		t.Errorf("DefaultPath = %q", p)
 	}
 }

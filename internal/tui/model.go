@@ -130,6 +130,9 @@ type Model struct {
 	saveGen   int
 	saveAfter time.Duration // quiet time before saving
 
+	relative bool   // editor option: relative line numbers
+	escape   string // editor option: insert-mode escape keys
+
 	tabs   []tab
 	cur    int // index into tabs
 	nextID int
@@ -162,14 +165,36 @@ type Model struct {
 	ctrlEnter bool
 }
 
-// New builds the screen for one session. label names it in the status bar;
-// ws is the saved tabs to restore, store (may be nil) saves them, and lib
-// (may be nil) holds saved queries.
-func New(d database, label string, ws workspace.Workspace, store saver, lib queries) Model {
+// Options configure the screen for one session.
+type Options struct {
+	Label     string              // names the session in the status bar
+	Workspace workspace.Workspace // saved tabs to restore
+	Store     saver               // saves tabs; nil: not saved
+	Library   queries             // saved queries; nil: none
+	Theme     theme.Theme         // zero value: tokyonight
+
+	NullString     string // how NULL reads in results; "" is "NULL"
+	RelativeNumber bool
+	InsertEscape   string // e.g. "jk"
+}
+
+// New builds the screen for one session.
+func New(d database, o Options) Model {
+	if o.Theme.Name == "" {
+		o.Theme = theme.TokyoNight()
+	}
+	if o.NullString == "" {
+		o.NullString = "NULL"
+	}
 	ti := textinput.New()
 	ti.Prompt = ":"
 	ti.SetVirtualCursor(false) // the terminal's own cursor, like the editor
-	m := Model{db: d, label: label, st: newStyles(theme.TokyoNight()), cmdline: ti, store: store, lib: lib, saveAfter: saveDelay, tx: db.TxIdle}
+	m := Model{
+		db: d, label: o.Label, st: newStyles(o.Theme, o.NullString), cmdline: ti,
+		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
+		relative: o.RelativeNumber, escape: o.InsertEscape,
+	}
+	ws, lib := o.Workspace, o.Library
 	for i, t := range ws.Tabs {
 		m.openTab(i, t.Name)
 		m.tab().ed.SetValue(t.SQL)
@@ -213,6 +238,8 @@ func sameWorkspace(a, b workspace.Workspace) bool {
 func (m *Model) openTab(i int, name string) {
 	ed := editor.New()
 	ed.SetStyles(m.st.editor)
+	ed.SetRelativeNumber(m.relative)
+	ed.SetInsertEscape(m.escape)
 	m.nextID++
 	if name == "" {
 		name = fmt.Sprintf("Query %d", m.nextID)
@@ -956,7 +983,7 @@ func (m Model) cellLine() string {
 	if row := t.result.Rows[g.row]; g.col < len(row) {
 		v = row[g.col]
 	}
-	text := m.st.null.Render("NULL")
+	text := m.st.null.Render(m.st.nullText)
 	if v != nil {
 		text = strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵", "\t", " ").Replace(string(v))
 	}

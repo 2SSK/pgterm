@@ -27,9 +27,9 @@ func cellValue(res db.Result, g gridCursor) (v []byte, ok bool) {
 
 // prettyValue is a value laid out for reading in full: JSON indented, other
 // text as is. NULL is the word NULL, flagged so it can be drawn dim.
-func prettyValue(v []byte, typ string) (text string, null bool) {
+func (st styles) prettyValue(v []byte, typ string) (text string, null bool) {
 	if v == nil {
-		return "NULL", true
+		return st.nullText, true
 	}
 	trimmed := bytes.TrimSpace(v)
 	looksJSON := len(trimmed) > 0 && (trimmed[0] == '{' || trimmed[0] == '[')
@@ -50,7 +50,7 @@ func (st styles) cellBox(res db.Result, g gridCursor, width, height, top int) st
 	if g.col < len(res.Types) {
 		typ = res.Types[g.col]
 	}
-	text, null := prettyValue(v, typ)
+	text, null := st.prettyValue(v, typ)
 
 	inner := max(min(width-8, 100), 10)
 	lines := strings.Split(ansi.Wrap(text, inner, ""), "\n")
@@ -98,7 +98,7 @@ func (st styles) recordView(res db.Result, g gridCursor, width, height int) stri
 		if col < len(row) {
 			v = row[col]
 		}
-		text, null := cellText(v)
+		text, null := st.cellText(v)
 		if !null {
 			text = strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵", "\t", " ").Replace(string(v))
 		}

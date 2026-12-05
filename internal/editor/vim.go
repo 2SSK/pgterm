@@ -3,6 +3,7 @@ package editor
 import (
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 
 	tea "charm.land/bubbletea/v2"
@@ -117,6 +118,9 @@ func (e *Editor) insertKey(k tea.KeyPressMsg) {
 		e.sticky = e.cur.col
 		return
 	}
+	if e.escapeKey(k) {
+		return
+	}
 	switch k.String() {
 	case "esc":
 		e.mode = Normal
@@ -148,6 +152,31 @@ func (e *Editor) insertKey(k tea.KeyPressMsg) {
 		}
 	}
 	e.sticky = e.cur.col
+}
+
+// escapeKey handles insert_escape: the first key is typed as usual and
+// remembered; the second, within escapeWindow, removes it and leaves insert
+// mode. Any other key, or a slow second key, is plain typing.
+func (e *Editor) escapeKey(k tea.KeyPressMsg) bool {
+	if len(e.escape) != 2 {
+		return false
+	}
+	r, ok := keyRune(k)
+	pending := !e.pendEsc.IsZero() && e.now().Sub(e.pendEsc) <= escapeWindow
+	e.pendEsc = time.Time{}
+	switch {
+	case !ok || len(k.Text) != len(string(r)):
+		return false
+	case pending && r == e.escape[1] && e.cur.col > 0 && e.buf.lines[e.cur.row][e.cur.col-1] == e.escape[0]:
+		e.backspace()
+		e.mode = Normal
+		e.cur.col--
+		e.vim.resetCmd()
+		return true
+	case r == e.escape[0]:
+		e.pendEsc = e.now()
+	}
+	return false
 }
 
 func (e *Editor) backspace() {

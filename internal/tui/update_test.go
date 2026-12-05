@@ -14,6 +14,7 @@ import (
 
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/editor"
+	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/workspace"
 )
 
@@ -120,7 +121,7 @@ func typeKeys(t *testing.T, m Model, s string) Model {
 }
 
 func withSQL(f *fakeDB, sql string) Model {
-	m := New(f, "u@h:5432/app", workspace.Workspace{}, nil, nil)
+	m := New(f, Options{Label: "u@h:5432/app"})
 	m, _ = updateNoT(m, tea.WindowSizeMsg{Width: 80, Height: 30})
 	m.tab().ed.SetValue(sql)
 	return m
@@ -357,7 +358,7 @@ func TestPanes(t *testing.T) {
 }
 
 func TestWindowSize(t *testing.T) {
-	m, _ := update(t, New(&fakeDB{}, "x", workspace.Workspace{}, nil, nil), tea.WindowSizeMsg{Width: 100, Height: 43})
+	m, _ := update(t, New(&fakeDB{}, Options{Label: "x"}), tea.WindowSizeMsg{Width: 100, Height: 43})
 	editorRows, output := m.split()
 	if editorRows+output != 40 {
 		t.Errorf("editor %d + output %d, want 40 (three lines of chrome)", editorRows, output)
@@ -415,7 +416,7 @@ func TestOutputText(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, nil)
+			m := New(&fakeDB{}, Options{Label: "x"})
 			tt.set(&m)
 			if got := m.output(80, 10); !strings.Contains(got, tt.want) {
 				t.Errorf("output %q does not contain %q", got, tt.want)
@@ -656,7 +657,7 @@ func (s *fakeStore) Save(ws workspace.Workspace) error {
 
 func TestRestoreTabs(t *testing.T) {
 	ws := workspace.Workspace{Tabs: []workspace.Tab{{Name: "a", SQL: "select 1"}, {Name: "b", SQL: "select 2"}}, Current: 1}
-	m := New(&fakeDB{}, "x", ws, nil, nil)
+	m := New(&fakeDB{}, Options{Label: "x", Workspace: ws})
 	if len(m.tabs) != 2 || m.cur != 1 || m.tab().name != "b" || m.tab().ed.Value() != "select 2" {
 		t.Fatalf("restored tabs=%d cur=%d name=%q sql=%q", len(m.tabs), m.cur, m.tab().name, m.tab().ed.Value())
 	}
@@ -664,7 +665,7 @@ func TestRestoreTabs(t *testing.T) {
 		t.Errorf("Workspace() = %+v, want %+v", got, ws)
 	}
 
-	bad := New(&fakeDB{}, "x", workspace.Workspace{Tabs: ws.Tabs, Current: 9}, nil, nil)
+	bad := New(&fakeDB{}, Options{Label: "x", Workspace: workspace.Workspace{Tabs: ws.Tabs, Current: 9}})
 	if bad.cur != 1 {
 		t.Errorf("an out-of-range current tab must clamp, got %d", bad.cur)
 	}
@@ -694,7 +695,7 @@ func saveTick(cmd tea.Cmd) (saveTickMsg, bool) {
 
 func TestSaveAfterChanges(t *testing.T) {
 	store := &fakeStore{}
-	m := New(&fakeDB{}, "x", workspace.Workspace{}, store, nil)
+	m := New(&fakeDB{}, Options{Label: "x", Store: store})
 	m.saveAfter = time.Millisecond
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
 
@@ -744,7 +745,7 @@ func TestSaveAfterChanges(t *testing.T) {
 
 func TestRestoredTabsRenderBeforeSize(t *testing.T) {
 	ws := workspace.Workspace{Tabs: []workspace.Tab{{Name: "a", SQL: "select 1"}, {Name: "b", SQL: "x\ny"}}, Current: 1}
-	m := New(&fakeDB{}, "x", ws, nil, nil)
+	m := New(&fakeDB{}, Options{Label: "x", Workspace: ws})
 	_ = m.View() // Bubble Tea renders once before the first WindowSizeMsg
 }
 
@@ -916,14 +917,14 @@ func TestOneSessionCommandAtATime(t *testing.T) {
 }
 
 func TestPrettyValue(t *testing.T) {
-	got, null := prettyValue([]byte(`{"a":{"b":[1,2]}}`), "jsonb")
+	got, null := newStyles(theme.TokyoNight(), "NULL").prettyValue([]byte(`{"a":{"b":[1,2]}}`), "jsonb")
 	if null || got != "{\n  \"a\": {\n    \"b\": [\n      1,\n      2\n    ]\n  }\n}" {
 		t.Errorf("jsonb not indented: %q", got)
 	}
-	if got, _ := prettyValue([]byte("{not json"), "text"); got != "{not json" {
+	if got, _ := newStyles(theme.TokyoNight(), "NULL").prettyValue([]byte("{not json"), "text"); got != "{not json" {
 		t.Errorf("invalid JSON must stay as is: %q", got)
 	}
-	if got, null := prettyValue(nil, "jsonb"); !null || got != "NULL" {
+	if got, null := newStyles(theme.TokyoNight(), "NULL").prettyValue(nil, "jsonb"); !null || got != "NULL" {
 		t.Errorf("NULL = %q, %v", got, null)
 	}
 }
@@ -1047,7 +1048,7 @@ func apply(t *testing.T, m Model, cmd tea.Cmd) Model {
 
 func TestSavedQueriesAndTheDot(t *testing.T) {
 	lib := fakeLib{}
-	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, lib)
+	m := New(&fakeDB{}, Options{Label: "x", Library: lib})
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
 	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
 
@@ -1094,12 +1095,12 @@ func TestSavedQueriesAndTheDot(t *testing.T) {
 		if ws.Tabs[0].Saved != "orders-by-day" {
 			t.Fatalf("workspace = %+v", ws)
 		}
-		again := New(&fakeDB{}, "x", ws, nil, lib)
+		again := New(&fakeDB{}, Options{Label: "x", Workspace: ws, Library: lib})
 		if again.tab().dirty() {
 			t.Error("a restored saved tab has no dot")
 		}
 		lib["orders-by-day"] = "changed elsewhere"
-		again = New(&fakeDB{}, "x", ws, nil, lib)
+		again = New(&fakeDB{}, Options{Label: "x", Workspace: ws, Library: lib})
 		if !again.tab().dirty() {
 			t.Error("a file changed outside pgterm shows the dot")
 		}
@@ -1121,7 +1122,7 @@ func TestSavedQueriesAndTheDot(t *testing.T) {
 
 func TestCloseAsksForUnsavedTabs(t *testing.T) {
 	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
-	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, fakeLib{})
+	m := New(&fakeDB{}, Options{Label: "x", Library: fakeLib{}})
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, ctrl('t'))
 	m = typeKeys(t, m, "iselect 2")
 	m, _ = update(t, m, esc, ctrl('w'))
@@ -1185,7 +1186,7 @@ func isQuit(cmd tea.Cmd) bool {
 
 func TestQuitClosesTabsLikeVim(t *testing.T) {
 	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
-	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, fakeLib{})
+	m := New(&fakeDB{}, Options{Label: "x", Library: fakeLib{}})
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, ctrl('t'), ctrl('t'))
 
 	m, cmd := ex(t, m, "q")
@@ -1236,7 +1237,7 @@ func TestQuitClosesTabsLikeVim(t *testing.T) {
 func TestWriteQuit(t *testing.T) {
 	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
 	lib := fakeLib{}
-	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, lib)
+	m := New(&fakeDB{}, Options{Label: "x", Library: lib})
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, ctrl('t'))
 	m = typeKeys(t, m, "iselect 9")
 	m, _ = update(t, m, esc)
@@ -1250,5 +1251,29 @@ func TestWriteQuit(t *testing.T) {
 	m, cmd = ex(t, m, "x one")
 	if _, cmd = update(t, m, cmd()); !isQuit(cmd) {
 		t.Error(":x on the last tab saves then quits")
+	}
+}
+
+func TestOptions(t *testing.T) {
+	th := theme.Terminal()
+	m := New(&fakeDB{}, Options{Label: "x", Theme: th, NullString: "∅", RelativeNumber: true, InsertEscape: "jk"})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30})
+	if m.st.theme.Name != "terminal" {
+		t.Errorf("theme = %q", m.st.theme.Name)
+	}
+	res := db.Result{Columns: []string{"a"}, Types: []string{"text"}, Rows: [][][]byte{{nil}}}
+	m, _ = update(t, m, queryDoneMsg{tab: m.tab().id, result: res})
+	if !strings.Contains(ansi.Strip(m.output(40, 5)), "∅") {
+		t.Errorf("null_string must show:\n%s", ansi.Strip(m.output(40, 5)))
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+	m.tab().ed.SetValue("a\nb\nc")
+	if lines := strings.Split(ansi.Strip(m.tab().ed.View(editor.Highlight{})), "\n"); strings.Fields(lines[1])[0] != "1" {
+		t.Errorf("new tabs get relative numbers too: %q", lines[1])
+	}
+	m = typeKeys(t, m, "ixy")
+	m, _ = update(t, m, char('j'), char('k'))
+	if m.tab().ed.Mode() != editor.Normal {
+		t.Error("new tabs get insert_escape too")
 	}
 }

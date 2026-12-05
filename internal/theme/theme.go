@@ -4,7 +4,12 @@
 package theme
 
 import (
+	"fmt"
 	"image/color"
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
 
 	"charm.land/lipgloss/v2"
 )
@@ -107,4 +112,55 @@ func Terminal() Theme {
 		Write:        c("3"),
 		Error:        c("1"),
 	}
+}
+
+// ByName returns a built-in theme.
+func ByName(name string) (Theme, error) {
+	switch name {
+	case "tokyonight":
+		return TokyoNight(), nil
+	case "terminal":
+		return Terminal(), nil
+	}
+	return Theme{}, fmt.Errorf("theme %q: want tokyonight or terminal", name)
+}
+
+// roles maps the names used in config.toml [colors] to the theme's fields.
+func (t *Theme) roles() map[string]*color.Color {
+	return map[string]*color.Color{
+		"bg": &t.Bg, "fg": &t.Fg, "dim": &t.Dim,
+		"line_nr": &t.LineNr, "cursor_line_nr": &t.CursorLineNr,
+		"selection": &t.Selection, "border": &t.Border, "stripe": &t.Stripe, "row_band": &t.RowBand,
+		"status_bg": &t.StatusBg, "status_fg": &t.StatusFg, "mode_fg": &t.ModeFg,
+		"normal": &t.Normal, "insert": &t.Insert, "visual": &t.Visual, "output": &t.Output,
+		"keyword": &t.Keyword, "string": &t.String, "number": &t.Number, "comment": &t.Comment,
+		"operator": &t.Operator, "function": &t.Function, "type": &t.SQLType, "variable": &t.Variable,
+		"header": &t.Header, "read": &t.Read, "write": &t.Write, "error": &t.Error,
+	}
+}
+
+// Roles lists the colour roles config.toml may override, sorted.
+func Roles() []string {
+	var t Theme
+	names := make([]string, 0, 32)
+	for name := range t.roles() {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
+}
+
+var hexColour = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// Set overrides one role with a colour: "#rrggbb", or an ANSI number 0–255.
+func (t *Theme) Set(role, value string) error {
+	field, ok := t.roles()[role]
+	if !ok {
+		return fmt.Errorf("colour role %q: want one of %s", role, strings.Join(Roles(), ", "))
+	}
+	if n, err := strconv.Atoi(value); !hexColour.MatchString(value) && (err != nil || n < 0 || n > 255) {
+		return fmt.Errorf("colour %s = %q: want \"#rrggbb\" or an ANSI number 0-255", role, value)
+	}
+	*field = lipgloss.Color(value)
+	return nil
 }
