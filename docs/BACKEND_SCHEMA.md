@@ -25,6 +25,8 @@ url = "postgres://me@localhost:5432/app"
 [connections.prod]
 url = "postgres://app@db.internal:5432/app?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem"
 
+read_only = true                # optional: :rw and space w are refused
+
 [connections.prod.ssh]          # optional tunnel through a bastion
 host = "bastion.example.com"
 port = 22                       # optional, 22
@@ -32,11 +34,12 @@ user = "me"
 key = "~/.ssh/id_ed25519"       # optional: without it, the ssh-agent
 ```
 
-- **No passwords in the file.** A `url` with a password is refused. pgterm takes the password from, in order: `PGPASSWORD` and `~/.pgpass` (libpq's rules, applied by pgx), then the system keyring (service `pgterm`, account = connection name; written by the connection form), then a prompt on the terminal after the server rejects the password (SQLSTATE 28P01). Without a terminal there is no prompt: the server's error is shown.
+- **No passwords in the file.** A `url` with a password is refused. pgterm takes the password from, in order: `PGPASSWORD` and `~/.pgpass` (libpq's rules, applied by pgx), then the system keyring (service `pgterm`, account = connection name; written by the connection form), then a prompt after the server rejects the password (SQLSTATE 28P01): on the terminal at start-up, in a password window when switching inside pgterm (with an option to save it to the keyring). A typed password is kept in memory for the session, so `\c` to another database on the server does not ask again.
+- **`read_only = true`** refuses `:rw` and `space w` for that connection; the bar shows `READ ONLY`. It is a guardrail against accidents, like the read-only session itself: typed `SET`s can still change the session. Real protection is a database role without write grants.
 - **SSL** is libpq's URL parameters: `sslmode`, `sslrootcert`, `sslcert`, `sslkey`. The form's SSL section edits them.
 - **SSH tunnel** runs in process (`golang.org/x/crypto/ssh`): keys from the ssh-agent and `key` (a key with a passphrase must be in the agent); the bastion's host key must already be in `~/.ssh/known_hosts` — an unknown or changed key is refused, never accepted. Database host names are resolved by the bastion.
 - `pgterm <name>` opens a named connection; `pgterm <url>` connects directly; no argument means `default_connection`, else the only connection.
-- Options for later layers (`row_limit`, `access`, `prod`, `group`) are added with the layer that makes them work, never before.
+- Options for later layers (`row_limit`, `group`) are added with the layer that makes them work, never before.
 
 ## 3. Files
 

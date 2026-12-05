@@ -25,6 +25,9 @@ type Target struct {
 	Name string
 	URL  string
 	SSH  *config.SSH // a tunnel through a bastion; nil connects directly
+	// Password was typed for this session. It is tried first and kept in
+	// memory only, so \c to another database on the server reuses it.
+	Password string
 }
 
 // Resolve picks the connection for the command-line argument: a name from
@@ -112,15 +115,15 @@ func libpqHasPassword(url string) bool {
 }
 
 func open(ctx context.Context, t Target, prompt Prompt, dial dialFunc, hasPassword func(string) bool, saved func(string) (string, error)) (*db.DB, error) {
-	password := ""
-	if t.Name != "" && !hasPassword(t.URL) {
+	password := t.Password
+	if password == "" && t.Name != "" && !hasPassword(t.URL) {
 		// A keyring that is missing or locked is not fatal: the other
 		// sources still apply.
 		password, _ = saved(t.Name)
 	}
 
 	conn, err := dial(ctx, t.URL, password)
-	if err == nil || !passwordRejected(err) {
+	if err == nil || !PasswordRejected(err) {
 		return conn, err
 	}
 	typed, perr := prompt(label(t))
@@ -137,9 +140,10 @@ func label(t Target) string {
 	return "the database"
 }
 
-// passwordRejected is SQLSTATE 28P01, invalid_password: a different
-// password can help. Other auth failures (pg_hba rules) cannot.
-func passwordRejected(err error) bool {
+// PasswordRejected reports SQLSTATE 28P01, invalid_password: the password
+// was wrong or missing, so a different one can help. Other auth failures
+// (pg_hba rules) cannot.
+func PasswordRejected(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "28P01"
 }
@@ -172,8 +176,8 @@ func WithDatabase(dsn, dbname string) (string, error) {
 }
 
 // Switcher opens other databases and connections for a running session.
-// Inside the TUI there is no terminal to prompt on, so passwords come only
-// from PGPASSWORD, ~/.pgpass and the keyring.
+// Inside the TUI there is no terminal to prompt on: when the password is
+// rejected the TUI asks and calls again with it.
 type Switcher struct {
 	mu      sync.Mutex
 	cfg     config.Config
@@ -204,8 +208,12 @@ func noPrompt(string) (string, error) {
 }
 
 // Database opens another database on the current server (\c dbname).
-func (s *Switcher) Database(ctx context.Context, dbname string) (*db.DB, Target, error) {
+// password, when not empty, replaces the session's.
+func (s *Switcher) Database(ctx context.Context, dbname, password string) (*db.DB, Target, error) {
 	t := s.Current()
+	if password != "" {
+		t.Password = password
+	}
 	u, err := WithDatabase(t.URL, dbname)
 	if err != nil {
 		return nil, Target{}, err
@@ -213,7 +221,7 @@ func (s *Switcher) Database(ctx context.Context, dbname string) (*db.DB, Target,
 	t.URL = u
 	conn, err := Open(ctx, t, noPrompt)
 	if err != nil {
-		return nil, Target{}, withPasswordHint(err)
+		return nil, Target{}, err
 	}
 	s.mu.Lock()
 	s.current = t
@@ -221,30 +229,24 @@ func (s *Switcher) Database(ctx context.Context, dbname string) (*db.DB, Target,
 	return conn, t, nil
 }
 
-// Connection opens a named connection from config.toml.
-func (s *Switcher) Connection(ctx context.Context, name string) (*db.DB, Target, error) {
+// Connection opens a named connection from config.toml, with password when
+// it is not empty.
+func (s *Switcher) Connection(ctx context.Context, name, password string) (*db.DB, Target, error) {
 	s.mu.Lock()
 	c, ok := s.cfg.Connections[name]
 	s.mu.Unlock()
 	if !ok {
 		return nil, Target{}, fmt.Errorf("no connection named %q in %s", name, s.path)
 	}
-	t := Target{Name: name, URL: c.URL, SSH: c.SSH}
+	t := Target{Name: name, URL: c.URL, SSH: c.SSH, Password: password}
 	conn, err := Open(ctx, t, noPrompt)
 	if err != nil {
-		return nil, Target{}, withPasswordHint(err)
+		return nil, Target{}, err
 	}
 	s.mu.Lock()
 	s.current = t
 	s.mu.Unlock()
 	return conn, t, nil
-}
-
-func withPasswordHint(err error) error {
-	if passwordRejected(err) {
-		return fmt.Errorf("%w (edit the connection to save its password)", err)
-	}
-	return err
 }
 
 // Describe shows a connection URL without secrets, as user@host:port/db.

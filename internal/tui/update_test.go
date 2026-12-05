@@ -1341,24 +1341,34 @@ func TestMetaCommands(t *testing.T) {
 
 // fakeSwitcher opens fake sessions and records what was asked.
 type fakeSwitcher struct {
-	asked []string
-	err   error
-	tabs  workspace.Workspace
-	next  *fakeDB
+	asked    []string
+	err      error
+	tabs     workspace.Workspace
+	next     *fakeDB
+	password string // the server wants this one; "" wants none
+	typed    []string
 }
 
-func (s *fakeSwitcher) Database(_ context.Context, name string) (Session, error) {
+func (s *fakeSwitcher) check(password string) error {
+	s.typed = append(s.typed, password)
+	if s.password != "" && password != s.password {
+		return fmt.Errorf("%w: 28P01", ErrPasswordRejected)
+	}
+	return s.err
+}
+
+func (s *fakeSwitcher) Database(_ context.Context, name, password string) (Session, error) {
 	s.asked = append(s.asked, "db:"+name)
-	if s.err != nil {
-		return Session{}, s.err
+	if err := s.check(password); err != nil {
+		return Session{}, err
 	}
 	return Session{DB: s.next, Label: "me@h:5432/" + name}, nil
 }
 
-func (s *fakeSwitcher) Connection(_ context.Context, name string) (Session, error) {
+func (s *fakeSwitcher) Connection(_ context.Context, name, password string) (Session, error) {
 	s.asked = append(s.asked, "conn:"+name)
-	if s.err != nil {
-		return Session{}, s.err
+	if err := s.check(password); err != nil {
+		return Session{}, err
 	}
 	return Session{DB: s.next, Name: name, Label: name + " · me@other:5432/app", Store: &fakeStore{}, Workspace: s.tabs}, nil
 }
@@ -1432,6 +1442,14 @@ type fakeConnStore struct {
 }
 
 func (f *fakeConnStore) Password(name string) (string, error) { return f.passwords[name], nil }
+
+func (f *fakeConnStore) SavePassword(name, password string) error {
+	if f.passwords == nil {
+		f.passwords = map[string]string{}
+	}
+	f.passwords[name] = password
+	return nil
+}
 
 func (f *fakeConnStore) Save(old string, c ConnectionInfo, password *string) ([]ConnectionInfo, error) {
 	if f.err != nil {
@@ -1701,7 +1719,7 @@ func TestConnectionForm(t *testing.T) {
 		m = typeKeys(t, m, "s")
 		m, _ = update(t, m, tab)
 		m = typeKeys(t, m, "h")
-		m, _ = update(t, m, tab, tab, tab, tab, tab, enter, tab) // → SSL heading, open, mode
+		m, _ = update(t, m, tab, tab, tab, tab, tab, tab, enter, tab) // → read-only, SSL heading, open, mode
 		m = typeKeys(t, m, "verify")
 		m, cmd := update(t, m, enter)
 		if cmd != nil || !strings.Contains(m.win.form.err, "verify-full") {
@@ -1882,6 +1900,146 @@ func TestHelpWindow(t *testing.T) {
 		m, _ = ex(t, m, "help")
 		if !m.helpOpen {
 			t.Error(":help")
+		}
+	})
+}
+
+func TestPasswordWindow(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	// asking switches to prod, whose password is "right", and returns the
+	// open password window.
+	asking := func(t *testing.T) (Model, *fakeSwitcher, *fakeConnStore) {
+		t.Helper()
+		sw := &fakeSwitcher{next: &fakeDB{}, password: "right"}
+		store := &fakeConnStore{}
+		m, _ := switchModel(t, sw)
+		m.connStore = store
+		m, cmd := ex(t, m, "conn")
+		m = apply(t, m, cmd)
+		m, cmd = update(t, m, tea.KeyPressMsg{Code: tea.KeyDown}, enter) // prod
+		m = apply(t, m, cmd)
+		if m.ask == nil || m.ask.target != "prod" || !m.ask.conn {
+			t.Fatalf("a refused password opens the window: %+v", m.ask)
+		}
+		return m, sw, store
+	}
+
+	m, sw, store := asking(t)
+	box, _, _ := m.askBox()
+	if b := ansi.Strip(box); !strings.Contains(b, "Password for prod") || !strings.Contains(b, "[x] save it to the keyring for prod") {
+		t.Errorf("window:\n%s", b)
+	}
+	m = typeKeys(t, m, "right")
+	m, cmd := update(t, m, enter)
+	m, cmd = update(t, m, cmd()) // connected; the keyring write follows
+	if m.ask != nil || m.connName != "prod" || cmd == nil {
+		t.Fatalf("the right password connects: ask=%v conn=%q", m.ask, m.connName)
+	}
+	m = apply(t, m, cmd)
+	if store.passwords["prod"] != "right" || !strings.Contains(m.message, "saved to the keyring") {
+		t.Errorf("saved=%v message=%q", store.passwords, m.message)
+	}
+	if got := sw.typed[len(sw.typed)-1]; got != "right" {
+		t.Errorf("the typed password went to the switcher: %q", got)
+	}
+
+	t.Run("a wrong password asks again", func(t *testing.T) {
+		m, _, _ := asking(t)
+		m = typeKeys(t, m, "nope")
+		m, cmd := update(t, m, enter)
+		m = apply(t, m, cmd)
+		if m.ask == nil || !m.ask.retry || m.ask.input.Value() != "" {
+			t.Fatalf("ask = %+v", m.ask)
+		}
+		if b, _, _ := m.askBox(); !strings.Contains(ansi.Strip(b), "refused that password") {
+			t.Error("says the password was refused")
+		}
+	})
+	t.Run("esc cancels", func(t *testing.T) {
+		m, _, _ := asking(t)
+		m, _ = update(t, m, esc)
+		if m.ask != nil || m.connName != "local" {
+			t.Error("still on local, window closed")
+		}
+	})
+	t.Run("ctrl+r shows the typed password", func(t *testing.T) {
+		m, _, _ := asking(t)
+		m = typeKeys(t, m, "abc")
+		if b, _, _ := m.askBox(); strings.Contains(ansi.Strip(b), "abc") {
+			t.Error("hidden")
+		}
+		m, _ = update(t, m, ctrl('r'))
+		if b, _, _ := m.askBox(); !strings.Contains(ansi.Strip(b), "abc") {
+			t.Error("ctrl+r shows it")
+		}
+	})
+	t.Run("not saved when unticked", func(t *testing.T) {
+		m, _, store := asking(t)
+		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab}, char(' '))
+		if m.ask.save {
+			t.Fatal("space unticks it")
+		}
+		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+		m = typeKeys(t, m, "right")
+		m, cmd := update(t, m, enter)
+		m = apply(t, m, cmd)
+		if m.ask != nil || m.connName != "prod" || store.passwords["prod"] != "" {
+			t.Errorf("connected=%q saved=%v", m.connName, store.passwords)
+		}
+	})
+	t.Run("\\c to a database asks too", func(t *testing.T) {
+		sw := &fakeSwitcher{next: &fakeDB{}, password: "right"}
+		m, _ := switchModel(t, sw)
+		m.tab().ed.SetValue("\\c other")
+		m, cmd := update(t, m, ctrlR)
+		m = apply(t, m, cmd)
+		if m.ask == nil || m.ask.conn || m.ask.saveAs != "local" {
+			t.Fatalf("ask = %+v", m.ask)
+		}
+	})
+}
+
+func TestReadOnlyConnection(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	f := &fakeDB{}
+	m := withSQL(f, "")
+	m.conns = []ConnectionInfo{{Name: "prod", URL: "postgres://app@db/app", ReadOnly: true}}
+	m.connName = "prod"
+
+	if !strings.Contains(ansi.Strip(m.accessText()), "READ ONLY") {
+		t.Errorf("status bar: %q", ansi.Strip(m.accessText()))
+	}
+	for _, keys := range [][]tea.Msg{{char(' '), char('w')}} {
+		m, cmd := update(t, m, keys...)
+		if cmd != nil || m.write || !strings.Contains(m.message, "read-only") {
+			t.Errorf("space w refused: write=%v message=%q", m.write, m.message)
+		}
+	}
+	m, cmd := ex(t, m, "rw")
+	if cmd != nil || m.write || !strings.Contains(m.message, "read_only in config.toml") {
+		t.Errorf(":rw refused: write=%v message=%q", m.write, m.message)
+	}
+
+	t.Run("the form sets it", func(t *testing.T) {
+		store := &fakeConnStore{conns: []ConnectionInfo{{Name: "local", URL: "postgres://me@h/db"}}}
+		m, _ := switchModel(t, &fakeSwitcher{})
+		m.connStore, m.conns = store, store.conns
+		m = openWindow(t, m)
+		m, _ = update(t, m, ctrl('e'))
+		for m.win.form.current().field != rowReadOnly {
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+		}
+		if b := boxText(m); !strings.Contains(b, "[ ] :rw and space w allowed") {
+			t.Errorf("off:\n%s", b)
+		}
+		m, _ = update(t, m, char(' '))
+		if b := boxText(m); !strings.Contains(b, "[x] :rw and space w refused") {
+			t.Errorf("space ticks it:\n%s", b)
+		}
+		m, cmd := update(t, m, ctrl('s'))
+		m = apply(t, m, cmd)
+		if !store.conns[0].ReadOnly {
+			t.Errorf("saved: %+v", store.conns)
 		}
 	})
 }

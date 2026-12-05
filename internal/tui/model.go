@@ -141,7 +141,8 @@ type Model struct {
 	conns     []ConnectionInfo
 	connName  string
 	win       connWindow
-	help      picker // the ? window
+	ask       *passwordPrompt // the password window, when a switch needs one
+	help      picker          // the ? window
 	helpOpen  bool
 	leader    bool // Space was pressed in normal mode: the next key is a command
 
@@ -323,6 +324,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case tea.PasteMsg:
 		switch {
+		case m.ask != nil:
+			cmd = m.askPaste(msg)
 		case m.win.open && m.win.form != nil:
 			cmd = m.formPaste(msg)
 		case m.win.open:
@@ -375,7 +378,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		}
 
 	case switchedMsg:
-		m.switched(msg)
+		cmd = m.switched(msg)
+
+	case noteMsg:
+		m.message = msg.text
 
 	case dbListMsg:
 		m.running = false
@@ -438,6 +444,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.cmdActive {
 		return m.cmdKey(k)
+	}
+	if m.ask != nil {
+		return m.askKey(k)
 	}
 	if m.win.open {
 		return m.connKey(k)
@@ -732,7 +741,21 @@ func (m *Model) control(f func(d database) controlMsg) tea.Cmd {
 	return func() tea.Msg { return f(d) }
 }
 
+// locked reports a connection marked read_only: writes cannot be allowed.
+func (m Model) locked() bool {
+	for _, c := range m.conns {
+		if c.Name == m.connName {
+			return c.ReadOnly
+		}
+	}
+	return false
+}
+
 func (m *Model) setAccess(write bool) tea.Cmd {
+	if write && m.locked() {
+		m.message = m.st.err.Render(m.connName + " is read-only (read_only in config.toml): writes cannot be allowed.")
+		return nil
+	}
 	if m.tx != db.TxIdle {
 		m.message = m.st.err.Render("Access mode needs an idle session: :commit or :rollback first.")
 		return nil
@@ -976,7 +999,7 @@ func (m *Model) metaCommand(sql string, statements int) (query string, isMeta bo
 	case cmd.Connect && cmd.Database == "":
 		return "", true, m.openConnWindow(), true
 	case cmd.Connect:
-		return "", true, m.switchDatabase(cmd.Database), true
+		return "", true, m.switchDatabase(cmd.Database, ""), true
 	case cmd.Record:
 		m.record = !m.record
 		m.message = "Record view off."
@@ -1208,6 +1231,9 @@ func (m Model) accessText() string {
 	if m.write {
 		return s + m.st.write.Render("WRITE")
 	}
+	if m.locked() {
+		return s + m.st.read.Render("READ ONLY")
+	}
 	return s + m.st.read.Render("READ")
 }
 
@@ -1249,6 +1275,9 @@ func (m Model) View() tea.View {
 	if m.win.open {
 		overlay(m.connBox())
 	}
+	if m.ask != nil {
+		overlay(m.askBox())
+	}
 	if m.helpOpen {
 		p := m.help
 		p.hint = m.st.dim.Render(p.hint)
@@ -1268,7 +1297,7 @@ func (m Model) View() tea.View {
 	v.BackgroundColor = m.st.theme.Bg
 	v.ForegroundColor = m.st.theme.Fg
 	switch {
-	case m.win.open || m.helpOpen:
+	case m.win.open || m.helpOpen || m.ask != nil:
 		v.Cursor = winCursor
 	case m.cmdActive:
 		if c := m.cmdline.Cursor(); c != nil {

@@ -147,7 +147,7 @@ func connections(cfg config.Config) []tui.ConnectionInfo {
 	out := make([]tui.ConnectionInfo, 0, len(cfg.Connections))
 	for name, c := range cfg.Connections {
 		info := tui.ConnectionInfo{
-			Name: name, URL: c.URL,
+			Name: name, URL: c.URL, ReadOnly: c.ReadOnly,
 			Detail: connect.Describe(c.URL), Default: name == cfg.Main.DefaultConnection,
 		}
 		if s := c.SSH; s != nil {
@@ -166,18 +166,18 @@ type switcher struct {
 	tabsDir string
 }
 
-func (s switcher) Database(ctx context.Context, name string) (tui.Session, error) {
-	conn, t, err := s.sw.Database(ctx, name)
+func (s switcher) Database(ctx context.Context, name, password string) (tui.Session, error) {
+	conn, t, err := s.sw.Database(ctx, name, password)
 	if err != nil {
-		return tui.Session{}, err
+		return tui.Session{}, asked(err)
 	}
 	return tui.Session{DB: conn, Name: t.Name, Label: label(t, conn)}, nil
 }
 
-func (s switcher) Connection(ctx context.Context, name string) (tui.Session, error) {
-	conn, t, err := s.sw.Connection(ctx, name)
+func (s switcher) Connection(ctx context.Context, name, password string) (tui.Session, error) {
+	conn, t, err := s.sw.Connection(ctx, name, password)
 	if err != nil {
-		return tui.Session{}, err
+		return tui.Session{}, asked(err)
 	}
 	store := workspace.Open(s.tabsDir, name)
 	ws, err := store.Load()
@@ -201,6 +201,14 @@ func promptPassword(label string) (string, error) {
 	return string(b), err
 }
 
+// asked marks a refused password so the TUI asks for one.
+func asked(err error) error {
+	if connect.PasswordRejected(err) {
+		return fmt.Errorf("%w: %w", tui.ErrPasswordRejected, err)
+	}
+	return err
+}
+
 // connStore edits connections in config.toml for the connections window.
 // A renamed connection keeps its saved tabs.
 type connStore struct {
@@ -213,7 +221,7 @@ type connStore struct {
 // password on a rename and saves a new password. After config.toml is
 // written, a failure is reported along with the connections.
 func (s connStore) Save(old string, c tui.ConnectionInfo, password *string) ([]tui.ConnectionInfo, error) {
-	conn := config.Connection{URL: c.URL}
+	conn := config.Connection{URL: c.URL, ReadOnly: c.ReadOnly}
 	if t := c.SSH; t != nil {
 		conn.SSH = &config.SSH{Host: t.Host, Port: t.Port, User: t.User, Key: t.Key}
 	}
@@ -247,6 +255,8 @@ func (s connStore) Save(old string, c tui.ConnectionInfo, password *string) ([]t
 }
 
 func (connStore) Password(name string) (string, error) { return secret.Get(name) }
+
+func (connStore) SavePassword(name, password string) error { return secret.Set(name, password) }
 
 func (s connStore) Delete(name string) ([]tui.ConnectionInfo, error) {
 	cfg, err := config.DeleteConnection(s.path, name)

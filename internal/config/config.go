@@ -42,8 +42,9 @@ type Editor struct {
 // from PGPASSWORD, ~/.pgpass, the system keyring, or a prompt. SSL options
 // are libpq URL parameters (sslmode, sslrootcert, sslcert, sslkey).
 type Connection struct {
-	URL string `toml:"url"`
-	SSH *SSH   `toml:"ssh"`
+	URL      string `toml:"url"`
+	ReadOnly bool   `toml:"read_only"` // :rw is refused: for production
+	SSH      *SSH   `toml:"ssh"`
 }
 
 // SSH is a tunnel through a bastion: pgterm connects to Host and reaches the
@@ -229,6 +230,7 @@ const Template = `# pgterm configuration.
 #
 # [connections.prod]
 # url = "postgres://app@db.internal:5432/app?sslmode=verify-full"
+# read_only = true   # :rw and space w are refused for this connection
 #
 # [connections.prod.ssh]
 # host = "bastion.example.com"

@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -108,6 +109,14 @@ func TestOpenPasswordOrder(t *testing.T) {
 			t.Fatalf("err = %v", err)
 		}
 	})
+	t.Run("a typed password goes first, without a keyring lookup", func(t *testing.T) {
+		f := &fakeDial{good: "typed"}
+		saved := func(string) (string, error) { t.Fatal("no lookup"); return "", nil }
+		_, err := open(ctx, Target{Name: "prod", URL: "u", Password: "typed"}, noPrompt, f.dial, func(string) bool { return false }, saved)
+		if err != nil || strings.Join(f.tried, ",") != "typed" {
+			t.Fatalf("tried %q, err %v", f.tried, err)
+		}
+	})
 	t.Run("a named connection uses its saved password", func(t *testing.T) {
 		f := &fakeDial{good: "kept"}
 		saved := func(name string) (string, error) {
@@ -158,17 +167,17 @@ func TestSwitcherNames(t *testing.T) {
 	cfg := config.Default()
 	cfg.Connections = map[string]config.Connection{"a": {URL: "postgres://x@127.0.0.1:1/a"}}
 	s := NewSwitcher(cfg, "cfg.toml", Target{Name: "a", URL: "postgres://x@127.0.0.1:1/a"})
-	if _, _, err := s.Connection(context.Background(), "nope"); err == nil || !strings.Contains(err.Error(), `no connection named "nope"`) {
+	if _, _, err := s.Connection(context.Background(), "nope", ""); err == nil || !strings.Contains(err.Error(), `no connection named "nope"`) {
 		t.Errorf("err = %v", err)
 	}
-	if _, _, err := s.Database(context.Background(), "other"); err == nil {
+	if _, _, err := s.Database(context.Background(), "other", ""); err == nil {
 		t.Error("a closed port must fail")
 	}
 	if s.Current().URL != "postgres://x@127.0.0.1:1/a" {
 		t.Error("a failed switch keeps the current target")
 	}
-	if err := withPasswordHint(&pgconn.PgError{Code: "28P01"}); !strings.Contains(err.Error(), "save its password") {
-		t.Errorf("hint missing: %v", err)
+	if !PasswordRejected(fmt.Errorf("wrapped: %w", &pgconn.PgError{Code: "28P01"})) || PasswordRejected(&pgconn.PgError{Code: "28000"}) {
+		t.Error("only 28P01 is a rejected password")
 	}
 }
 

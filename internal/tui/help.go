@@ -16,11 +16,11 @@ var bindings = []binding{
 	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
 	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},
 
-	{"Session", "space w", "Toggle read-only / writes", "Also :rw and :ro. Every session starts READ: the server refuses writes."},
+	{"Session", "space w", "Toggle read-only / writes", "Also :rw and :ro. Every session starts READ: the server refuses writes. A connection marked read-only (READ ONLY in the bar) refuses :rw."},
 	{"Session", ":commit", "Commit the transaction", "In WRITE, the first statement opens a transaction; the bar shows TRANSACTION until you commit or roll back."},
 	{"Session", ":rollback", "Roll back the transaction", "The only way out of a FAILED TRANSACTION."},
 	{"Session", "space c", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
-	{"Session", "ctrl+r", "Show / hide the password", "In the connection form (space c, then ctrl+n or ctrl+e). The password is saved to the system keyring."},
+	{"Session", "ctrl+r", "Show / hide the password", "In the connection form and the password window. Passwords are saved to the system keyring, never to config.toml."},
 	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
 
 	{"Tabs", "ctrl+t", "New tab", "Also :tabnew [name]. Tabs are kept per connection."},

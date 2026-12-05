@@ -60,26 +60,33 @@ var sections = []section{
 	{"SSH tunnel", []int{fSSHHost, fSSHPort, fSSHUser, fSSHKey}},
 }
 
-// formRow is a line of the form: an input, or a section's heading.
+// formRow is a line of the form: an input, a section's heading, or the
+// read-only switch.
 type formRow struct {
-	field   int // -1 for a heading
+	field   int // an input, or rowHeading, rowReadOnly
 	section int
 }
+
+const (
+	rowHeading  = -1
+	rowReadOnly = -2
+)
 
 // connForm adds or edits a named connection. Host, port, user, database and
 // the SSL fields make the URL in config.toml; the SSH fields its ssh table;
 // the password goes to the keyring. Pasting a postgres:// URL into host
 // fills the fields.
 type connForm struct {
-	old    string     // "" when adding
-	params url.Values // the URL's other options, kept as they were
-	fields []textinput.Model
-	open   []bool // per section
-	focus  int    // index into rows()
-	reveal bool   // the password is shown (ctrl+r)
-	saved  string // the password in the keyring when the form opened
-	note   string
-	err    string
+	old      string     // "" when adding
+	params   url.Values // the URL's other options, kept as they were
+	fields   []textinput.Model
+	open     []bool // per section
+	focus    int    // index into rows()
+	reveal   bool   // the password is shown (ctrl+r)
+	readOnly bool   // :rw is refused for this connection
+	saved    string // the password in the keyring when the form opened
+	note     string
+	err      string
 }
 
 func (m *Model) openForm(old string, c ConnectionInfo) tea.Cmd {
@@ -87,7 +94,7 @@ func (m *Model) openForm(old string, c ConnectionInfo) tea.Cmd {
 		m.win.err = "Editing connections is not available."
 		return nil
 	}
-	f := &connForm{old: old, params: url.Values{}, open: make([]bool, len(sections))}
+	f := &connForm{old: old, params: url.Values{}, open: make([]bool, len(sections)), readOnly: c.ReadOnly}
 	var values [numFields]string
 	values[fName] = c.Name
 	if c.URL != "" {
@@ -174,8 +181,9 @@ func (f *connForm) rows() []formRow {
 	for i := range fSSLMode {
 		out = append(out, formRow{field: i})
 	}
+	out = append(out, formRow{field: rowReadOnly})
 	for s, sec := range sections {
-		out = append(out, formRow{field: -1, section: s})
+		out = append(out, formRow{field: rowHeading, section: s})
 		if f.open[s] {
 			for _, i := range sec.fields {
 				out = append(out, formRow{field: i, section: s})
@@ -206,15 +214,20 @@ func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
 			f.fields[fPassword].EchoMode = textinput.EchoNormal
 		}
 		return nil
-	case "enter":
-		if r := f.current(); r.field < 0 {
+	case "enter", "space":
+		switch r := f.current(); {
+		case r.field == rowReadOnly:
+			f.readOnly = !f.readOnly
+			return nil
+		case r.field == rowHeading:
 			f.open[r.section] = !f.open[r.section]
 			return nil
+		case k.String() == "enter":
+			return m.saveConnection()
 		}
-		return m.saveConnection()
 	}
 	if f.current().field < 0 {
-		return nil // a heading takes no text
+		return nil // a heading or the switch takes no text
 	}
 	return f.edit(k)
 }
@@ -308,7 +321,7 @@ func (f *connForm) connection() (ConnectionInfo, error) {
 		}
 	}
 	parts := connect.Parts{Host: f.value(fHost), Port: f.value(fPort), User: f.value(fUser), Database: f.value(fDatabase), Params: params}
-	c := ConnectionInfo{Name: f.value(fName), URL: parts.URL()}
+	c := ConnectionInfo{Name: f.value(fName), URL: parts.URL(), ReadOnly: f.readOnly}
 	switch mode := f.value(fSSLMode); {
 	case c.Name == "":
 		return c, fmt.Errorf("a name is needed")
@@ -403,7 +416,21 @@ func (m Model) formBox(f *connForm) (box string, cx, cy int) {
 	cursorLine := -1
 	for n, r := range f.rows() {
 		focused := n == f.focus
-		if r.field < 0 {
+		if r.field == rowReadOnly {
+			label := fit("read-only", labelW, false)
+			box := "[ ] :rw and space w allowed"
+			if f.readOnly {
+				box = "[x] :rw and space w refused, for production"
+			}
+			if focused {
+				label, box = m.st.header.Render(label), m.st.header.Render(box)
+			} else {
+				label, box = m.st.dim.Render(label), m.st.dim.Render(box)
+			}
+			lines = append(lines, "", label+" "+box)
+			continue
+		}
+		if r.field == rowHeading {
 			lines = append(lines, "")
 			arrow := "▸ "
 			if f.open[r.section] {
@@ -451,7 +478,9 @@ func (m Model) formBox(f *connForm) (box string, cx, cy int) {
 		hint = "ctrl+r hide password · tab next · ⏎ save · esc back"
 	case f.current().field == fPassword:
 		hint = "ctrl+r show password · tab next · ⏎ save · esc back"
-	case f.current().field < 0:
+	case f.current().field == rowReadOnly:
+		hint = "space toggle · tab next · ctrl+s save · esc back"
+	case f.current().field == rowHeading:
 		hint = "⏎ open/close · tab next · ctrl+s save · esc back"
 	}
 	box = m.st.frame(w, h, m.st.header.Render(title), "", m.st.dim.Render(hint), "", lines)

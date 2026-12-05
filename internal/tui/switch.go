@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -13,10 +14,16 @@ import (
 
 // Switcher opens another database on the same server (\c dbname) or another
 // named connection from config.toml.
+// A password, when not empty, was typed in the password window. An error
+// wrapping ErrPasswordRejected opens that window.
 type Switcher interface {
-	Database(ctx context.Context, dbname string) (Session, error)
-	Connection(ctx context.Context, name string) (Session, error)
+	Database(ctx context.Context, dbname, password string) (Session, error)
+	Connection(ctx context.Context, name, password string) (Session, error)
 }
+
+// ErrPasswordRejected is a password the server refused, or none where it
+// wants one.
+var ErrPasswordRejected = errors.New("password rejected")
 
 // ConnectionStore adds, edits and deletes named connections in config.toml
 // and returns the connections as they are afterwards.
@@ -29,6 +36,8 @@ type ConnectionStore interface {
 	Delete(name string) ([]ConnectionInfo, error)
 	// Password is the one saved for a connection, "" when there is none.
 	Password(name string) (string, error)
+	// SavePassword keeps a password typed in the password window.
+	SavePassword(name, password string) error
 }
 
 // Session is a newly opened session. Store is set when switching to another
@@ -43,11 +52,12 @@ type Session struct {
 
 // ConnectionInfo is a named connection from config.toml.
 type ConnectionInfo struct {
-	Name    string
-	URL     string
-	SSH     *SSHInfo // nil: no tunnel
-	Detail  string   // user@host:port/db, for the list
-	Default bool
+	Name     string
+	URL      string
+	ReadOnly bool     // :rw is refused
+	SSH      *SSHInfo // nil: no tunnel
+	Detail   string   // user@host:port/db, for the list
+	Default  bool
 }
 
 // SSHInfo is the tunnel through a bastion. Port 0 means 22.
@@ -59,7 +69,8 @@ type SSHInfo struct {
 }
 
 type switchedMsg struct {
-	what string // for messages: the database or connection
+	what string // the database or connection
+	conn bool   // a named connection, not a database on this server
 	sess Session
 	err  error
 }
@@ -113,6 +124,9 @@ func (m Model) connItems() []pickItem {
 			detail := c.URL
 			if s := c.SSH; s != nil {
 				detail += " · through ssh " + s.User + "@" + s.Host
+			}
+			if c.ReadOnly {
+				detail += " · read-only"
 			}
 			if c.Default {
 				detail += " · default"
@@ -204,10 +218,10 @@ func (m *Model) connKey(k tea.KeyPressMsg) tea.Cmd {
 			m.message = "Already connected to " + it.label + "."
 		case isConn:
 			m.closeConnWindow()
-			return m.switchConnection(it.label)
+			return m.switchConnection(it.label, "")
 		default:
 			m.closeConnWindow()
-			return m.switchDatabase(it.label)
+			return m.switchDatabase(it.label, "")
 		}
 	case "ctrl+n":
 		if m.win.pick.page != 0 {
@@ -288,7 +302,7 @@ func (m *Model) canSwitch() bool {
 
 // switchDatabase is \c dbname: same server and user, another database. The
 // open tabs stay.
-func (m *Model) switchDatabase(name string) tea.Cmd {
+func (m *Model) switchDatabase(name, password string) tea.Cmd {
 	if !m.canSwitch() {
 		return nil
 	}
@@ -296,7 +310,7 @@ func (m *Model) switchDatabase(name string) tea.Cmd {
 	m.message = "Connecting to " + name + "…"
 	sw, old := m.sw, m.db
 	return func() tea.Msg {
-		sess, err := sw.Database(context.Background(), name)
+		sess, err := sw.Database(context.Background(), name, password)
 		if err == nil {
 			_ = old.Close(context.Background()) // the new session is up; the old one goes
 		}
@@ -306,7 +320,7 @@ func (m *Model) switchDatabase(name string) tea.Cmd {
 
 // switchConnection opens a named connection; its saved tabs replace the
 // open ones, which are saved first.
-func (m *Model) switchConnection(name string) tea.Cmd {
+func (m *Model) switchConnection(name, password string) tea.Cmd {
 	if !m.canSwitch() {
 		return nil
 	}
@@ -314,25 +328,32 @@ func (m *Model) switchConnection(name string) tea.Cmd {
 	m.message = "Connecting to " + name + "…"
 	sw, old, store, ws := m.sw, m.db, m.store, m.Workspace()
 	return func() tea.Msg {
-		sess, err := sw.Connection(context.Background(), name)
+		sess, err := sw.Connection(context.Background(), name, password)
 		if err != nil {
-			return switchedMsg{what: name, err: err}
+			return switchedMsg{what: name, conn: true, err: err}
 		}
 		if store != nil {
 			_ = store.Save(ws) // best effort: the new tabs are about to replace these
 		}
 		_ = old.Close(context.Background())
-		return switchedMsg{what: name, sess: sess}
+		return switchedMsg{what: name, conn: true, sess: sess}
 	}
 }
 
 // switched installs a new session. It starts read-only with no transaction,
-// like any new session.
-func (m *Model) switched(msg switchedMsg) {
+// like any new session. A refused password opens the password window; a
+// password typed there is saved to the keyring when asked.
+func (m *Model) switched(msg switchedMsg) tea.Cmd {
 	m.running = false
+	ask := m.ask
+	m.ask = nil
+	if errors.Is(msg.err, ErrPasswordRejected) {
+		m.message = ""
+		return m.askPassword(msg.what, msg.conn, ask != nil)
+	}
 	if msg.err != nil {
 		m.message = m.st.err.Render("Not switched: " + msg.err.Error())
-		return
+		return nil
 	}
 	m.db, m.label = msg.sess.DB, msg.sess.Label
 	m.write, m.tx = false, db.TxIdle
@@ -342,6 +363,16 @@ func (m *Model) switched(msg switchedMsg) {
 		m.restore(msg.sess.Workspace)
 	}
 	m.message = "Connected to " + msg.what + " · read-only session · :rw allows writes"
+	if ask == nil || !ask.save || ask.saveAs == "" || m.connStore == nil {
+		return nil
+	}
+	store, name, password := m.connStore, ask.saveAs, ask.input.Value()
+	return func() tea.Msg {
+		if err := store.SavePassword(name, password); err != nil {
+			return noteMsg{m.st.err.Render("Connected, but the password was not saved: " + err.Error())}
+		}
+		return noteMsg{"Connected to " + name + " · password saved to the keyring · :rw allows writes"}
+	}
 }
 
 // connBox draws the window: the list, or the form in the same frame. cx is
