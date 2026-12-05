@@ -2,75 +2,42 @@
 
 pgterm has no server and creates **no database objects**. This document defines its local files and the catalog data it reads. Config dir is `$XDG_CONFIG_HOME/pgterm` (fallback `~/.config/pgterm`); state dir is `$XDG_STATE_HOME/pgterm` (fallback `~/.local/state/pgterm`). Examples use placeholder hosts.
 
-## 1. `config.yaml`: settings
+## 1. `config.toml`: settings and connections
 
-```yaml
-default_connection: local-dev
-export_dir: ~/pgterm/exports
+One TOML file, pgcli-style: on first run pgterm writes it with every option at its default, commented out, so the file documents itself (`internal/config.Template`). Reading is strict: an unknown key, a wrong type or a bad value stops start-up and names the file and the key (or the line, for a syntax error).
+
+```toml
+[main]
+theme = "tokyonight"          # or "terminal" (the terminal's 16 colours)
+null_string = "NULL"          # never empty: NULL must not look like ''
+default_connection = "local"  # used when pgterm is started without one
+
+[editor]
+relative_number = false
+insert_escape = ""            # two keys typed within 1 s act as Esc, e.g. "jk"
+
+[colors]                      # any theme role: "#rrggbb" or an ANSI number 0-255
+keyword = "#bb9af7"
+
+[connections.local]
+url = "postgres://me@localhost:5432/app"
+
+[connections.prod]
+url = "postgres://app@db.internal:5432/app?sslmode=verify-full"
+password_command = "pass show db/prod"
 ```
 
-| Key | Required | Default |
-|---|---|---|
-| `default_connection` | no | open the connections window |
-| `export_dir` | no | `~/pgterm/exports` (as in the demo) |
-
-SCOPE names this file but not its settings; these two are the only ones the demo needs. Add a key only when a feature needs it. The file is optional. Unknown keys fail with key and line.
-
-## 2. `connections.yaml`: connections and groups
-
-```yaml
-connections:
-  - group: local
-    name: local-dev
-    host: 127.0.0.1
-    database: app
-    user: postgres
-    access: write
-
-  - group: prod
-    name: prod-main
-    host: db.example.internal
-    port: 5432
-    database: app
-    user: ops
-    password_env: PROD_DB_PASSWORD
-    access: write
-    prod: true
-    sslmode: verify-full
-    sslrootcert: ~/.certs/pg-ca.crt
-    connect_timeout: 10s
-    ssh:
-      host: bastion-p          # alias from ~/.ssh/config works
-      user: deploy
-      identity_file: ~/.ssh/id_ed25519
-```
-
-| Key | Required | Default / values |
-|---|---|---|
-| `group` | no | `default`; any name; groups are listed in file order |
-| `name`, `host`, `database`, `user` | yes | `name` unique across all groups |
-| `port` | no | `5432` |
-| `password_env` | no | Name of an env var, never the password; else pgx's `PGPASSWORD` / pgpass (D5) |
-| `access` | no | `read` (default) or `write`; `write` allows `:rw` |
-| `prod` | no | `false`; `true` adds typed confirmations and red marking |
-| `sslmode` | no | `disable`, `prefer`, `require`, `verify-ca`, `verify-full`; default `prefer` on loopback, else `verify-full` (the demo form pre-fills `prefer` for every new connection; that is wrong for remote hosts) |
-| `sslrootcert` | no | system roots |
-| `connect_timeout` | no | `10s` (Go duration) |
-| `ssh.host` | if `ssh` | – |
-| `ssh.user`, `ssh.identity_file` | no | ssh's own config |
-
-- A list, not a map, so file order is display order. Groups are a field, not nesting, so moving a connection is a one-line change.
-- The connections window writes this file: validate, then write a temp file and rename, mode `0600`. Comments and key order should survive through `yaml.Node` **[U]**; if they cannot, the form says so before the first save.
-- Passwords in the file are not supported; a `password` key fails validation.
-- There is no `PGTERM_DSN` once this file exists (layer 5); layer 1–4 builds read only `PGTERM_DSN`.
+- **No passwords in the file.** A `url` with a password is refused. pgterm takes the password from, in order: `PGPASSWORD` and `~/.pgpass` (libpq's rules, applied by pgx), then `password_command` (first line of its output, 30 s limit, never logged), then a prompt on the terminal after the server rejects the password (SQLSTATE 28P01). Without a terminal there is no prompt: the server's error is shown.
+- `pgterm <name>` opens a named connection; `pgterm <url>` connects directly; no argument means `default_connection`, else the only connection.
+- Options for later layers (`row_limit`, `ssh`, `access`, `prod`, `group`) are added with the layer that makes them work, never before.
 
 ## 3. Files
 
 | Path | Contents | Mode |
 |---|---|---|
-| `<config>/config.yaml` | Settings | `0600` |
-| `<config>/connections.yaml` | Connections | `0600` |
-| `<config>/queries/**/*.sql` | Saved queries, plain SQL usable by psql | `0600` new, dir `0700` |
+| `<config>/config.toml` | Settings and connections | `0600`, dir `0700` |
+| `<config>/queries/*.sql` | Saved queries, plain SQL usable by psql; file name = slug of the query name | `0600`, dir `0700` |
+| `<state>/tabs/<connection>.json` | Open tabs (name, SQL, linked saved query) per connection name, or per `user@host_port_db` for a URL | `0600`, dir `0700` |
 | `<config>/runbooks/*.sql` | Runbooks (assumed location; SCOPE does not name one) | user-owned |
 | `<state>/history` | Last 1,000 editor runs, JSON Lines; input starting with a space is not recorded | `0600` |
 | `<state>/runbooks/<stem>-<YYYYMMDD-HHMMSS>.log` | Runbook log | `0600` |

@@ -23,7 +23,7 @@ One floating window at a time. `Esc` closes it and returns focus where it was. `
 
 ## 2. Start and connect
 
-1. Load `config.yaml` and `connections.yaml`. Invalid: print file, key and line, exit. No connections file: start with the connections window open and the form ready.
+1. Load `config.toml` (first run: write the commented template). Invalid: print file, key and line, exit. No connections file: start with the connections window open and the form ready.
 2. Open `NAME`, else `default_connection`, else the connections window.
 3. Connecting a connection opens a tab and shows each layer as it passes (`ssh` → `tcp` → `tls` → `auth` → `session settings (read-only)`). Typing is allowed; running waits.
 4. Success: `Connected to <name> · read-only session · :rw to allow writes`.
@@ -53,7 +53,7 @@ Connecting a connection already open switches to its tab. Closing a tab with an 
 ```
 connect ──> READ ──:rw──> idle? ──no──> refused: :commit or :rollback first
                             │ yes
-                  access: write? ──no──> refused: access: read in connections.yaml
+                  access: write? ──no──> refused: access: read in config.toml
                             │ yes
              prod ├─> type connection name ──> PROD WRITE
         otherwise └─> WRITE

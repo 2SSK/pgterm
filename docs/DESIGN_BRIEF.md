@@ -40,7 +40,7 @@ A mismatched typed word clears the field and says `did not match`. Production na
 
 ## 5. Color
 
-Default theme: tokyonight (night). `theme: terminal` in `config.yaml` uses only the 16 ANSI colours so the terminal's own theme applies; individual roles can be overridden with hex colours. Code styles by role (`internal/theme`), never by literal colour.
+Default theme: tokyonight (night). `theme = "terminal"` in `config.toml` uses only the 16 ANSI colours so the terminal's own theme applies; individual roles can be overridden with hex colours. Code styles by role (`internal/theme`), never by literal colour.
 
 | Role | Style |
 |---|---|
@@ -86,7 +86,7 @@ The vim subset is deliberately small; anything longer goes to `$EDITOR`.
 
 Short sentences without blame:
 
-`Connected to local-dev · read-only session · :rw to allow writes` · `Writes allowed on local-dev.` · `PROD WRITE enabled.` · `Committed.` · `Rolled back. Nothing was saved.` · `Failed transaction: only :rollback works now.` · `Refused: staging-api has access: read in connections.yaml.` · `:rw needs an idle session: :commit or :rollback first.` · `UPDATE ready. Nothing changes until you run it and :commit.` · `Not changed: the row changed or is gone.` · `Can't edit: this result has no table and primary key behind it.` · `Can't edit the primary key here.` · `Refused: runbook is for database "app", this is "lab".` · `Runbook aborted. Nothing was saved.` · `That is pgterm itself.` · `Saved ~/pgterm/exports/result-20261205-071204.csv (0600)` · `Sent csv to the terminal clipboard.` (delivery cannot be confirmed; the demo's "Copied" is wrong) · `xlsx is binary: save it instead.`
+`Connected to local-dev · read-only session · :rw to allow writes` · `Writes allowed on local-dev.` · `PROD WRITE enabled.` · `Committed.` · `Rolled back. Nothing was saved.` · `Failed transaction: only :rollback works now.` · `Refused: staging-api has access: read in config.toml.` · `:rw needs an idle session: :commit or :rollback first.` · `UPDATE ready. Nothing changes until you run it and :commit.` · `Not changed: the row changed or is gone.` · `Can't edit: this result has no table and primary key behind it.` · `Can't edit the primary key here.` · `Refused: runbook is for database "app", this is "lab".` · `Runbook aborted. Nothing was saved.` · `That is pgterm itself.` · `Saved ~/pgterm/exports/result-20261205-071204.csv (0600)` · `Sent csv to the terminal clipboard.` (delivery cannot be confirmed; the demo's "Copied" is wrong) · `xlsx is binary: save it instead.`
 
 ## 9. Accessibility
 

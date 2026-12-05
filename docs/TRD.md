@@ -22,7 +22,10 @@ What exists today [V]: `internal/db` (read-only connect, `Query` via `ExecParams
 
 ```
 cmd/pgterm        start the TUI: pgterm [NAME]
-internal/config   config.yaml + connections.yaml: load, validate, save
+internal/config   config.toml: template, strict load, validate
+internal/connect  resolve name or URL, password order, open the session
+internal/library  saved queries as .sql files
+internal/workspace open tabs per connection
 internal/connect  pgconn config, ssh transport, layered connect status
 internal/db       session: exec, transaction state, cancel, limits
 internal/sqltext  lexer: statement split, transaction-control and no-txn statements, runbook markers
