@@ -5,8 +5,10 @@ BIN := bin/pgterm
 build:
 	CGO_ENABLED=0 go build -o $(BIN) ./cmd/pgterm/
 
+# make run opens default_connection from ~/.config/pgterm/config.toml;
+# make run CONN=<name|url> opens another.
 run: build
-	 set -a && . ./.env && set +a && ./$(BIN) "$$PGTERM_DSN"
+	./$(BIN) $(CONN)
 
 test:
 	set -a && . ./.env && go test -v ./...
