@@ -14,7 +14,7 @@ import (
 )
 
 type fakeDB struct {
-	result     db.Result
+	result   db.Result
 	queryErr error
 	query    string
 	closed   bool
