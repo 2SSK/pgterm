@@ -6,7 +6,7 @@ build:
 	CGO_ENABLED=0 go build -o $(BIN) ./cmd/pgterm/
 
 run: build
-	 set -a && . ./.env && set +a && ./$(BIN) $(ARGS)
+	 set -a && . ./.env && set +a && ./$(BIN)
 
 test:
 	set -a && . ./.env && go test -v ./...

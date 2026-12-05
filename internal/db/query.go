@@ -28,7 +28,7 @@ func (db *DB) Query(ctx context.Context, sql string) (Result, error) {
 		rows = append(rows, row)
 	}
 
-	_, err := result.Close()
+	tag, err := result.Close()
 	if err != nil {
 		return Result{}, err
 	}
@@ -36,5 +36,6 @@ func (db *DB) Query(ctx context.Context, sql string) (Result, error) {
 	return Result{
 		Columns: columns,
 		Rows:    rows,
+		Tag:     tag.String(),
 	}, nil
 }

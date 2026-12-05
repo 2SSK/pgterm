@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -10,20 +11,30 @@ type DB struct {
 	conn *pgconn.PgConn
 }
 
+// Result holds one statement's output. Columns is empty for statements that
+// return no rows (INSERT, CREATE, ...); Tag is always the server's command tag.
 type Result struct {
 	Columns []string
 	Rows    [][][]byte
+	Tag     string
 }
 
+// Connect opens a read-only session: the server refuses writes with SQLSTATE
+// 25006. This is a guardrail against accidents, not a security boundary.
 func Connect(ctx context.Context, dsn string) (*DB, error) {
-	conn, err := pgconn.Connect(ctx, dsn)
+	cfg, err := pgconn.ParseConfig(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("parse dsn: %w", err)
+	}
+	cfg.RuntimeParams["default_transaction_read_only"] = "on"
+	cfg.RuntimeParams["application_name"] = "pgterm"
+
+	conn, err := pgconn.ConnectConfig(ctx, cfg)
 	if err != nil {
 		return nil, err
 	}
 
-	return &DB{
-		conn: conn,
-	}, nil
+	return &DB{conn: conn}, nil
 }
 
 func (db *DB) Close(ctx context.Context) error {

@@ -2,8 +2,11 @@ package db
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func TestQuery(t *testing.T) {
@@ -86,6 +89,47 @@ func TestQuery(t *testing.T) {
 		// empty string '' should be non-nil  but length 0
 		if result.Rows[0][1] == nil {
 			t.Errorf("column b (empty string): got %q (len %d), want length 0", result.Rows[0][1], len(result.Rows[0][1]))
+		}
+	})
+
+	t.Run("session is read-only", func(t *testing.T) {
+		_, err := conn.Query(ctx, "CREATE TABLE pgterm_must_not_exist (id int)")
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) {
+			t.Fatalf("want a PostgreSQL error, got %v", err)
+		}
+		if pgErr.Code != "25006" {
+			t.Errorf("want SQLSTATE 25006 (read_only_sql_transaction), got %s", pgErr.Code)
+		}
+	})
+
+	t.Run("application_name is pgterm", func(t *testing.T) {
+		result, err := conn.Query(ctx, "SHOW application_name")
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if got := string(result.Rows[0][0]); got != "pgterm" {
+			t.Errorf("application_name = %q, want pgterm", got)
+		}
+	})
+
+	t.Run("command tag is kept", func(t *testing.T) {
+		result, err := conn.Query(ctx, "SELECT 1 UNION ALL SELECT 2")
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if result.Tag != "SELECT 2" {
+			t.Errorf("Tag = %q, want SELECT 2", result.Tag)
+		}
+	})
+
+	t.Run("statement without rows has no columns", func(t *testing.T) {
+		result, err := conn.Query(ctx, "SET search_path = public")
+		if err != nil {
+			t.Fatalf("Query() error = %v", err)
+		}
+		if len(result.Columns) != 0 || result.Tag != "SET" {
+			t.Errorf("got columns %v tag %q, want none and SET", result.Columns, result.Tag)
 		}
 	})
 }
