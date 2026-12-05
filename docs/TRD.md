@@ -18,7 +18,7 @@ System tools: `ssh`, the user's editor. No Prometheus, OpenTelemetry, or health 
 
 ## 2. Components
 
-What exists today [V]: `internal/db` (connect, `Query` via `ExecParams`, NULL kept as `nil`), `internal/render` (Markdown), `internal/config` (`PGTERM_DSN`), and `cmd/pgterm/cli.go`, `run.go`, `internal/exitcode` for `pgterm run`. **Layer 1 deletes `cli.go`, `run.go`, their tests, and `internal/exitcode`.**
+What exists today [V]: `internal/db` (read-only connect, `Query` via `ExecParams`, `Batch` via `Exec`, NULL kept as `nil`, command tag), `internal/sqltext` (statement split, fuzzed), `internal/editor` (vim subset), `internal/render` (Markdown), `internal/config` (`PGTERM_DSN`), `internal/tui`.
 
 ```
 cmd/pgterm        start the TUI: pgterm [NAME]
@@ -31,7 +31,8 @@ internal/library  saved queries
 internal/activity live queries, cancel, terminate
 internal/celledit prove target, compose UPDATE text
 internal/runbook  parse, step state, log
-internal/tui      layout, editor, grid, floating windows
+internal/editor   vim subset over a line buffer; draws the statement highlight
+internal/tui      layout, grid, floating windows
 ```
 
 `tui` composes no SQL. `celledit` and `runbook` produce SQL text; only `db` sends it.
@@ -49,7 +50,7 @@ internal/tui      layout, editor, grid, floating windows
 ## 4. Session and transactions
 
 - One persistent connection per tab, one statement batch at a time. Transaction state comes from `PgConn.TxStatus()` after ReadyForQuery (`I`, `T`, `E`) [V source], never from parsing.
-- **Execution path (Q3, decided).** pgterm runs the statement under the cursor, or the visual selection when one exists; never the whole editor. Statement boundaries come from a small SQL splitter that respects quotes, dollar quotes and comments **[U]**; it also drives the highlight of the current statement. One statement goes through `ExecParams` as today. A selection that holds several statements goes through `Exec` (simple protocol); the last result set is shown and the message line states `N statements`.
+- **Execution path (Q3, decided).** pgterm runs the statement under the cursor, or the visual selection when one exists; never the whole editor. Statement boundaries come from a small SQL splitter that respects quotes, E-strings, dollar quotes and nested comments [V: table tests and fuzzing]; `BEGIN ATOMIC … END` bodies are split at inner semicolons **[U: not handled]**; it also drives the highlight of the current statement. One statement goes through `ExecParams` as today. A selection that holds several statements goes through `Exec` (simple protocol); the last result set is shown and the message line states `N statements`.
 - Copy values before advancing a reader: `NextResult()` → `ResultReader()` → `NextRow()`; earlier access is a nil dereference [V].
 - Keep each result's field metadata (`DataTypeOID`, `TableOID`, `TableAttributeNumber`) [V source]; the grid shows the type, cell edit needs the table.
 - Losing the connection clears the transaction and write mode. pgterm reconnects only when asked and never re-runs a statement.

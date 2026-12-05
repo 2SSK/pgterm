@@ -68,7 +68,7 @@ Color never carries meaning alone: every state is also a word.
 **Editor, insert:** `Esc` normal · `Ctrl+Enter` or `Ctrl+r` run the highlighted statement
 **Run key:** `Ctrl+Enter` needs the kitty keyboard protocol (kitty, ghostty, wezterm, foot, recent alacritty; tmux only with `extended-keys`). When Bubble Tea's `KeyboardEnhancementsMsg` reports no key disambiguation, the hint line says `Ctrl+r runs`. `Ctrl+r` always works, so vim's redo is not bound.
 **Ctrl+c:** cancels a running query; when idle it behaves like `:q` (asks if any tab has an open transaction). In layer 1 it simply quits.
-**Current statement:** the statement under the cursor is drawn extra bold on a slightly different background, so it is always clear what will run. With a visual selection, the selection is what runs.
+**Current statement:** the statement under the cursor is drawn bold and, when the editor holds more than one statement, the others are dim, so it is always clear what will run. No background colour: it would fight the user's theme. With a visual selection, the selection is what runs.
 **Space prefix (normal):** `c` connections · `o` saved queries · `s` save query · `p` live queries · `r` runbook
 **Output:** `h j k l` cell · `gg`/`G` first/last row · `f` full size · `e` edit cell · `x` export · `Ctrl+k` / `Esc` editor
 **Connections:** `j`/`k` · `/` search · `Enter` connect · `a` add · `e` edit · `d` delete · form: `Tab` next field, `Ctrl+s` save

@@ -8,7 +8,8 @@ import (
 )
 
 type DB struct {
-	conn *pgconn.PgConn
+	conn  *pgconn.PgConn
+	label string
 }
 
 // Result holds one statement's output. Columns is empty for statements that
@@ -34,7 +35,17 @@ func Connect(ctx context.Context, dsn string) (*DB, error) {
 		return nil, err
 	}
 
-	return &DB{conn: conn}, nil
+	return &DB{conn: conn, label: label(cfg)}, nil
+}
+
+// Label names the session for the status bar: user@host:port/db. It never
+// contains the password.
+func (db *DB) Label() string {
+	return db.label
+}
+
+func label(cfg *pgconn.Config) string {
+	return fmt.Sprintf("%s@%s:%d/%s", cfg.User, cfg.Host, cfg.Port, cfg.Database)
 }
 
 func (db *DB) Close(ctx context.Context) error {

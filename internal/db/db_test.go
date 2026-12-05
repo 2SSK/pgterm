@@ -55,7 +55,7 @@ func TestConnect(t *testing.T) {
 			}
 
 			if conn != nil {
-				defer conn.Close(context.Background())
+				defer func() { _ = conn.Close(context.Background()) }()
 			}
 		})
 	}

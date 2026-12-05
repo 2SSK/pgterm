@@ -35,7 +35,7 @@ Connecting a connection already open switches to its tab. Closing a tab with an 
 
 | Step | Result |
 |---|---|
-| Cursor in the editor | The statement under the cursor is highlighted: bold, slightly different background |
+| Cursor in the editor | The statement under the cursor is bold; other statements are dim |
 | `Ctrl+Enter` or `Ctrl+r` (any mode), or `Enter` in normal mode | Run the highlighted statement. Run keys are ignored while a query runs |
 | `v`/`V` selection, then a run key | Run the selection instead (may hold several statements; last result shown) |
 | Running | Elapsed time; `Ctrl+c` cancels |

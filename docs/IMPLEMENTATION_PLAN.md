@@ -31,7 +31,7 @@ Layers 7 and 8 can swap. Layer 9 needs 3. Until layer 10, integration tests run 
 | Before layer | Question | If no |
 |---|---|---|
 | 1 | Is `Ctrl+Enter` delivered in the author's terminal, and inside tmux with `extended-keys` on? | `Ctrl+r` is the run key there; the hint says so |
-| 2 | Does `bubbles/v2` `textarea` carry a small vim subset (modes, motions, line numbers) cleanly? | Own a minimal editor model; rely on `$EDITOR` for the rest |
+| 2 | Does `bubbles/v2` `textarea` carry a small vim subset (modes, motions, line numbers) cleanly? **Answered: no.** It can style a selection but not an arbitrary range, so it cannot draw the current statement. `internal/editor` is pgterm's own | Own a minimal editor model; rely on `$EDITOR` for the rest |
 | 4 | Can a session survive a limit cancel? | Always drain; tell the user to add `LIMIT` |
 | 5 | Does `yaml.Node` round-trip keep comments and order in `connections.yaml`? | Form warns before first save that comments are dropped |
 | 6 | Does cancel work over ssh? Can ssh failures be classified? | Close the session on cancel and say so; show ssh's stderr |

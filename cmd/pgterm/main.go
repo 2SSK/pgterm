@@ -36,9 +36,10 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
-	defer conn.Close(context.Background())
+	// The process is exiting; a failed close has nothing left to protect.
+	defer func() { _ = conn.Close(context.Background()) }()
 
-	if _, err := tea.NewProgram(tui.New(conn)).Run(); err != nil {
+	if _, err := tea.NewProgram(tui.New(conn, conn.Label())).Run(); err != nil {
 		return fmt.Errorf("run tui: %w", err)
 	}
 	return nil

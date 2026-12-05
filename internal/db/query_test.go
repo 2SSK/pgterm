@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func TestQuery(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect: %v", err)
 	}
-	defer conn.Close(ctx)
+	defer func() { _ = conn.Close(ctx) }()
 
 	tests := []struct {
 		name    string
@@ -130,6 +131,40 @@ func TestQuery(t *testing.T) {
 		}
 		if len(result.Columns) != 0 || result.Tag != "SET" {
 			t.Errorf("got columns %v tag %q, want none and SET", result.Columns, result.Tag)
+		}
+	})
+
+	t.Run("batch returns the last result", func(t *testing.T) {
+		result, err := conn.Batch(ctx, "SELECT 1 AS a; SELECT 'x' AS b, NULL AS c, '' AS d")
+		if err != nil {
+			t.Fatalf("Batch() error = %v", err)
+		}
+		if len(result.Columns) != 3 || result.Columns[0] != "b" || result.Tag != "SELECT 1" {
+			t.Fatalf("got columns %v tag %q, want the second statement's", result.Columns, result.Tag)
+		}
+		if result.Rows[0][1] != nil || result.Rows[0][2] == nil {
+			t.Errorf("batch must keep NULL distinct from empty: %q", result.Rows[0])
+		}
+	})
+
+	t.Run("batch error is a server error", func(t *testing.T) {
+		_, err := conn.Batch(ctx, "SELECT 1; SELECT * FROM pgterm_missing_table")
+		var pgErr *pgconn.PgError
+		if !errors.As(err, &pgErr) || pgErr.Code != "42P01" {
+			t.Fatalf("want 42P01, got %v", err)
+		}
+		if _, err := conn.Query(ctx, "SELECT 1"); err != nil {
+			t.Errorf("session unusable after a batch error: %v", err)
+		}
+	})
+
+	t.Run("label has no password", func(t *testing.T) {
+		cfg, _ := pgconn.ParseConfig(dsn)
+		if cfg.Password != "" && strings.Contains(conn.Label(), cfg.Password) {
+			t.Error("label contains the password")
+		}
+		if !strings.Contains(conn.Label(), "@") {
+			t.Errorf("label = %q, want user@host:port/db", conn.Label())
 		}
 	})
 }
