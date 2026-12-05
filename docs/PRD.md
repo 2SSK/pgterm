@@ -2,7 +2,7 @@
 
 > **Status:** Draft for approval · **Date:** 2026-12-05
 > **Module:** `github.com/2SSK/pgterm` · **Binary:** `pgterm`
-> **Scope source:** [SCOPE.md](SCOPE.md) · **UI spec:** [pgterm-demo.html](pgterm-demo.html) (open in a browser)
+> **UI spec:** [pgterm-demo.html](pgterm-demo.html) (open in a browser)
 
 | Document | Answers |
 |---|---|
@@ -17,7 +17,7 @@
 
 **pgterm is a quiet, vim-native PostgreSQL TUI where an SRE can look at data, fix it, and carry out a multi-step change safely, without psql scripts, bash wrappers or a GUI.**
 
-One screen: a SQL editor on top (~70%), output below (~30%). Everything else is a floating window. pgterm is interactive only; there is no scripting mode.
+One screen: a SQL editor on top (~70%), output below (~30%). Everything else is a floating window. pgterm is interactive only; there is no scripting mode. Multi-step changes are done by hand with `BEGIN` / `SAVEPOINT` / `:commit`; the Runbook feature (F12) comes last, behind a usage gate.
 
 ## 2. Problem
 
@@ -26,7 +26,7 @@ One screen: a SQL editor on top (~70%), output below (~30%). Everything else is 
 - GUI tools edit cells and list sessions, but break the terminal workflow and need separate tunnel setup.
 - A data fix run by hand on production has no undo per step, no record, and no forced pause before commit.
 
-No user research is recorded beyond the author's own need. The beta must test it.
+No user research is recorded beyond the author's own need. The author's own use must test it.
 
 ## 3. Principles
 
@@ -58,7 +58,7 @@ No user research is recorded beyond the author's own need. The beta must test it
 | # | Feature | Key | Done when |
 |---|---|---|---|
 | F1 | Editor + output layout | `Ctrl+j`/`Ctrl+k`, `f`, `gt`/`gT` | Panes switch; output toggles full size; one tab per open connection |
-| F2 | Vim editor | `i`/`Esc`, `Enter` (normal), `Ctrl+Enter` | Multiline SQL, line numbers, history, long SQL in `$EDITOR`. The statement under the cursor is highlighted (bold, different background) and is what runs; a visual selection runs instead when present |
+| F2 | Vim editor | `i`/`Esc`, `Enter` (normal), `Ctrl+Enter`, `Ctrl+r` | Multiline SQL, line numbers, history, long SQL in `$EDITOR`. The statement under the cursor is highlighted (bold, different background) and is what runs; a visual selection runs instead when present |
 | F3 | Result grid | `hjkl`, `gg`/`G` | NULL is a dim word, empty string is blank, truncation is stated |
 | F4 | Connections window | `Space c` | Groups, search by name/group/host, add/edit/delete form, SSH, sslmode, timeout, access, prod; connect status by layer |
 | F5 | Read/write mode | `:rw`, `:ro` | Read-only by default; `access: write` required; prod needs the typed connection name |
@@ -68,7 +68,7 @@ No user research is recorded beyond the author's own need. The beta must test it
 | F9 | Export | `x` in output | md, csv, xlsx, json to a `0600` file; md/csv/json to clipboard (D7) |
 | F10 | Cell edit | `e` in output | Guarded `UPDATE` in the editor; `jsonb` key path → `jsonb_set`; refused with a reason when the row cannot be proven |
 | F11 | Help | `?` | Lists every bound key; a test checks it |
-| F12 | Runbook | `Space r` | `.sql` file with markers; one transaction, savepoint per step; `n`/`u`/`A`/`C`; logged (D2–D4) |
+| F12 | Runbook (gated, last) | `Space r` | `.sql` file with markers; one transaction, savepoint per step; `n`/`u`/`A`/`C`; logged (D2–D4). Built only after the gate in §11 is met |
 
 **Removed:** `pgterm run` and all non-interactive output. Work across many databases is done interactively, in tabs.
 
@@ -100,7 +100,7 @@ No user research is recorded beyond the author's own need. The beta must test it
 | Cell-edit UPDATEs that change a row other than the one shown | 0 |
 | Concurrent changes overwritten by a cell-edit UPDATE | 0 (guard line) |
 | Runbook commits without typed confirmation | 0 |
-| Beta users doing a week of normal SQL and data-fix work without a GUI or psql script | 3 of 5 |
+| Author doing a week of normal SQL and data-fix work without a GUI or psql script | Yes |
 
 These are targets, not measurements.
 
@@ -122,7 +122,7 @@ These are targets, not measurements.
 |---|---|
 | Open transactions hold locks and block vacuum while the user thinks (F6, F12) | Ticking timer in the header; D1 decides how often a transaction is open at all |
 | Runbook holds row locks for the whole run on production | Timer on the runbook screen and the commit dialog; docs tell authors to keep steps short |
-| `VACUUM`, `CREATE INDEX CONCURRENTLY` cannot run inside a transaction | TRD Q1; must be answered before layer 2 |
+| `VACUUM`, `CREATE INDEX CONCURRENTLY` cannot run inside a transaction | TRD Q1; must be answered before layer 3 |
 | COMMIT typed into the editor bypasses the prod commit confirmation | Guardrail only; TRD Q2 |
 | Wrong row from a cell edit | Prove the row or refuse; guard line; adversarial tests before `e` is bound |
 | Typed `commit` becomes muscle memory | Production write mode is also unlocked by typing the connection name |
@@ -139,12 +139,16 @@ These are targets, not measurements.
 | D1 | Every query in a transaction: reads too, or only from the first write? | **OPEN** · Recommendation: the transaction follows the mode. READ runs autocommit (the server refuses writes anyway, so there is nothing to commit and no lock is held); WRITE opens a transaction at the first statement. No SQL classification needed |
 | D2 | Runbook: steps only from the file, or extra steps typed mid-runbook? | **OPEN** · Recommendation: file only; the log then matches a reviewable file |
 | D3 | Runbook: can a check step block commit (`-- expect: 0 rows`)? | **OPEN** · Recommendation: not in the first runbook version; the commit dialog lists every step's command tag. Add once real runbooks show which checks recur |
-| D4 | Runbook CSV loading (`-- load:` via pgconn `CopyFrom`) in the first version? | **OPEN** · Recommendation: a separate sub-layer after the core runbook works; the demo's example depends on it, so decide before layer 8 |
+| D4 | Runbook CSV loading (`-- load:` via pgconn `CopyFrom`) in the first version? | **OPEN** · Recommendation: a separate sub-layer after the core runbook works; the demo's example depends on it, so decide when the runbook gate opens (layer 11) |
 | D5 | Passwords: env var / `~/.pgpass` only, or also typed in the TUI and kept in memory? | **OPEN** · Recommendation: env var and pgpass only (the demo form has only `password_env`) |
 | D6 | Saved queries auto-run: always, or only reads? | **OPEN** · Recommendation: auto-run in READ mode (the server enforces read-only); in WRITE mode paste and ask, regardless of what the SQL looks like |
 | D7 | XLSX library and number cells | **OPEN** · Recommendation: `excelize/v2` stream writer; numeric cells only when the value round-trips exactly, else text |
 | – | Remove `pgterm run` | Decided |
 | – | Step-by-step feature is named Runbook | Decided |
+| – | Runbook is the last layer. Gate: the manual `BEGIN` / `SAVEPOINT` / COPY flow done in pgterm about five times on real changes, and a recurring pain named | Decided |
+| – | Run key: `Ctrl+Enter`, with `Ctrl+r` as the fallback in every mode; `Enter` in normal mode from layer 2. Vim redo is not bound | Decided |
+| – | `Ctrl+c`: layer 1 quits; from layer 3 it cancels a running query and behaves like `:q` when idle | Decided |
+| – | Layer 1 connects read-only (`default_transaction_read_only=on`) | Decided |
 | – | Two config files: `config.yaml`, `connections.yaml` | Decided |
 | – | Name `pgterm`, Apache-2.0, PostgreSQL 15–19 | Decided earlier |
 

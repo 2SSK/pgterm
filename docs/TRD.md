@@ -10,8 +10,8 @@ Go 1.27 (per `go.mod`), Linux. Pin exact versions when each dependency is added.
 |---|---|---|
 | `github.com/jackc/pgx/v5` (`pgconn`) v5.13.0 | in `go.mod` | PostgreSQL wire protocol; no pool |
 | `charm.land/bubbletea/v2`, `bubbles/v2`, `lipgloss/v2` | add in layer 1 | TUI; `ExecProcess` suspends for `$EDITOR` [V], `SetClipboard` writes OSC 52 [V], kitty keyboard enhancements [V] |
-| `go.yaml.in/yaml/v3` | add in layer 3 | Strict decode; `yaml.Node` round-trip for the connection form **[U: comment preservation]** |
-| XLSX writer | add in layer 5 | **D7.** Assumed `github.com/xuri/excelize/v2` stream writer |
+| `go.yaml.in/yaml/v3` | add in layer 5 | Strict decode; `yaml.Node` round-trip for the connection form **[U: comment preservation]** |
+| XLSX writer | add in layer 7 | **D7.** Assumed `github.com/xuri/excelize/v2` stream writer |
 | `charmbracelet/x/exp/teatest/v2` | add in layer 1 | TUI tests |
 
 System tools: `ssh`, the user's editor. No Prometheus, OpenTelemetry, or health endpoints: pgterm is a local TUI.
@@ -53,7 +53,9 @@ internal/tui      layout, editor, grid, floating windows
 - Copy values before advancing a reader: `NextResult()` → `ResultReader()` → `NextRow()`; earlier access is a nil dereference [V].
 - Keep each result's field metadata (`DataTypeOID`, `TableOID`, `TableAttributeNumber`) [V source]; the grid shows the type, cell edit needs the table.
 - Losing the connection clears the transaction and write mode. pgterm reconnects only when asked and never re-runs a statement.
-- `Ctrl+c` while a query runs sends `CancelRequest` (Q8: the demo has no cancel key for the user's own query).
+- `Ctrl+c` while a query runs sends `CancelRequest`; when idle it is `:q`. Layer 1 has no cancel: `Ctrl+c` quits.
+- Layer 1 has no splitter: it sends the whole editor buffer through `ExecParams`, so several statements come back as a server error. The splitter and Q3's behaviour arrive in layer 2.
+- The session is read-only from the first layer: `default_transaction_read_only=on` in the startup parameters.
 
 ### Transactions (D1)
 
@@ -62,7 +64,7 @@ internal/tui      layout, editor, grid, floating windows
 **Assumption until D1 is decided:** the transaction follows the mode. READ: autocommit, no `BEGIN`. WRITE: pgterm sends `BEGIN` before the first statement. Under the "reads too" alternative, every typo fails the transaction and every `SELECT` must be ended before `:rw`, which the demo shows.
 
 - `:commit` on a `prod: true` connection in write mode asks for typed `commit`.
-- **Q1 (no-transaction statements).** `VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX … CONCURRENTLY`, `CREATE/DROP DATABASE`, `ALTER SYSTEM` fail inside a transaction (25001) [V for VACUUM]. With D1's assumption they work in READ only if the server allows them read-only **[U]**. Needs a rule before layer 2: run them outside the transaction when the session is idle, or refuse with the reason.
+- **Q1 (no-transaction statements).** `VACUUM`, `CREATE INDEX CONCURRENTLY`, `REINDEX … CONCURRENTLY`, `CREATE/DROP DATABASE`, `ALTER SYSTEM` fail inside a transaction (25001) [V for VACUUM]. With D1's assumption they work in READ only if the server allows them read-only **[U]**. Needs a rule before layer 3: run them outside the transaction when the session is idle, or refuse with the reason.
 - **Q2 (COMMIT in SQL text).** `COMMIT` typed in the editor, or `update …; commit;` in one batch, ends the transaction without the prod confirmation. Either the lexer refuses transaction-control statements on prod, or this is documented as a guardrail gap.
 - `idle_in_transaction_session_timeout` on the server can end a session while a transaction or runbook waits; this shows as connection loss.
 
@@ -154,14 +156,14 @@ Never log passwords, DSNs, SQL text, parameters, PK values, cell values, or erro
 
 | # | Question | Needed before |
 |---|---|---|
-| Q1 | How do `VACUUM` / `CONCURRENTLY` / `ALTER SYSTEM` run with transactions by default? | Layer 2 |
-| Q2 | Is `COMMIT` inside SQL text refused on prod, or a documented gap? | Layer 2 |
+| Q1 | How do `VACUUM` / `CONCURRENTLY` / `ALTER SYSTEM` run with transactions by default? | Layer 3 |
+| Q2 | Is `COMMIT` inside SQL text refused on prod, or a documented gap? | Layer 3 |
 | Q3 | Editor with several statements: what runs? | **Decided:** the statement under the cursor (highlighted), or the visual selection |
-| Q4 | Live queries on a separate connection? | Layer 6 |
-| Q5 | Does `c`/`K` need write mode or a typed prod confirmation? | Layer 6 |
-| Q6 | Is `-- database:` enough, or must a runbook also name a connection or group? | Layer 8 |
-| Q7 | Escape spreadsheet formulas in CSV, or export verbatim? | Layer 5 |
-| Q8 | Keys missing from the demo: `$EDITOR`, history, cancel own query | Layer 2 |
+| Q4 | Live queries on a separate connection? | Layer 8 |
+| Q5 | Does `c`/`K` need write mode or a typed prod confirmation? | Layer 8 |
+| Q6 | Is `-- database:` enough, or must a runbook also name a connection or group? | Layer 11 |
+| Q7 | Escape spreadsheet formulas in CSV, or export verbatim? | Layer 7 |
+| Q8 | Keys missing from the demo: `$EDITOR`, history (cancel own query is decided: `Ctrl+c`) | Layer 4 |
 
 ## 13. Evidence
 
@@ -175,5 +177,5 @@ Never log passwords, DSNs, SQL text, parameters, PK values, cell values, or erro
 | Self-join and materialized-CTE report plausible field metadata | [V] earlier design |
 | `jsonb` equality hides `1.0` → `1.00` | [V] earlier design |
 | Server buffering ~8 KB; cancel ~5 ms; cancel lost earlier inserts | [V] earlier design, PostgreSQL 18.7, Unix socket |
-| `Ctrl+Enter` reaches the app only with kitty keyboard support; `Enter` in normal mode always works | [U] |
+| `Ctrl+Enter` reaches the app only with kitty keyboard support; `Ctrl+r` and `Enter` in normal mode always work. Bubble Tea v2 reports support via `KeyboardEnhancementsMsg.SupportsKeyDisambiguation()` | [V] module source; tmux behaviour [U] |
 | Not tested: other majors, bastions, replicas, PgBouncer, cancel/terminate functions, XLSX, OSC 52 limits | – |

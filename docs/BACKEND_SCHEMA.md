@@ -62,7 +62,7 @@ connections:
 - A list, not a map, so file order is display order. Groups are a field, not nesting, so moving a connection is a one-line change.
 - The connections window writes this file: validate, then write a temp file and rename, mode `0600`. Comments and key order should survive through `yaml.Node` **[U]**; if they cannot, the form says so before the first save.
 - Passwords in the file are not supported; a `password` key fails validation.
-- There is no `PGTERM_DSN` once this file exists (layer 3); layer 1–2 builds read only `PGTERM_DSN`.
+- There is no `PGTERM_DSN` once this file exists (layer 5); layer 1–4 builds read only `PGTERM_DSN`.
 
 ## 3. Files
 

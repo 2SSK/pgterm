@@ -1,6 +1,6 @@
 # pgterm: Design Brief Document
 
-**The UI spec is [pgterm-demo.html](pgterm-demo.html).** Open it in a browser and use the keys. This file fixes the rules behind it and the full keymap; where the demo and this file disagree, raise it rather than guess.
+**The UI reference is [pgterm-demo.html](pgterm-demo.html).** Open it in a browser and use the keys. The demo is partly stale: it opens a transaction for reads too (see D1), lets typed `commit` pass the prod confirmation (TRD Q2), shows `q leave` in the runbook (it aborts), loads CSV in its runbook (D4), defaults the form to `sslmode: prefer`, checks only the current tab on `:q`, has no `Ctrl+r` run key, and its help omits keys. **Where the demo and this file disagree, this file wins.**
 
 ## 1. Feel
 
@@ -64,8 +64,10 @@ Color never carries meaning alone: every state is also a word.
 
 ## 7. Keymap
 
-**Editor, normal:** `i a o I A` insert · `h j k l w b e 0 $ gg G` move · `x dd D u` edit · `v`/`V` select · `Enter` or `Ctrl+Enter` run the highlighted statement (or the selection) · `Ctrl+j` output · `gt`/`gT` tab · `:` command · `?` help
-**Editor, insert:** `Esc` normal · `Ctrl+Enter` run the highlighted statement (needs kitty keyboard support; `Esc Enter` always works)
+**Editor, normal:** `i a o I A` insert · `h j k l w b e 0 $ gg G` move · `x dd D u` edit · `v`/`V` select · `Enter`, `Ctrl+Enter` or `Ctrl+r` run the highlighted statement (or the selection) · `Ctrl+j` output · `gt`/`gT` tab · `:` command · `?` help
+**Editor, insert:** `Esc` normal · `Ctrl+Enter` or `Ctrl+r` run the highlighted statement
+**Run key:** `Ctrl+Enter` needs the kitty keyboard protocol (kitty, ghostty, wezterm, foot, recent alacritty; tmux only with `extended-keys`). When Bubble Tea's `KeyboardEnhancementsMsg` reports no key disambiguation, the hint line says `Ctrl+r runs`. `Ctrl+r` always works, so vim's redo is not bound.
+**Ctrl+c:** cancels a running query; when idle it behaves like `:q` (asks if any tab has an open transaction). In layer 1 it simply quits.
 **Current statement:** the statement under the cursor is drawn extra bold on a slightly different background, so it is always clear what will run. With a visual selection, the selection is what runs.
 **Space prefix (normal):** `c` connections · `o` saved queries · `s` save query · `p` live queries · `r` runbook
 **Output:** `h j k l` cell · `gg`/`G` first/last row · `f` full size · `e` edit cell · `x` export · `Ctrl+k` / `Esc` editor

@@ -36,9 +36,9 @@ Connecting a connection already open switches to its tab. Closing a tab with an 
 | Step | Result |
 |---|---|
 | Cursor in the editor | The statement under the cursor is highlighted: bold, slightly different background |
-| `Ctrl+Enter` (any mode), or `Enter` in normal mode | Run the highlighted statement |
-| `v`/`V` selection, then `Ctrl+Enter` | Run the selection instead (may hold several statements; last result shown) |
-| Running | Elapsed time; `Ctrl+c` cancels (Q8) |
+| `Ctrl+Enter` or `Ctrl+r` (any mode), or `Enter` in normal mode | Run the highlighted statement. Run keys are ignored while a query runs |
+| `v`/`V` selection, then a run key | Run the selection instead (may hold several statements; last result shown) |
+| Running | Elapsed time; `Ctrl+c` cancels |
 | Rows | Grid replaces the output; `N rows · ms`; focus stays in the editor |
 | No rows | Command tag |
 | Error | `ERROR <SQLSTATE> message` and a hint; the SQL stays in the editor |
@@ -122,4 +122,4 @@ The demo's hint says `q leave`, but `q` aborts. Assumption: there is no way to l
 
 ## 11. Quit
 
-`:q`. Any tab with an open transaction or runbook: `Open transaction on <name>: :commit or :rollback first.` Interrupt cancels a running query first and removes editor temp files.
+`:q`, or `Ctrl+c` when nothing is running. Any tab with an open transaction or runbook: `Open transaction on <name>: :commit or :rollback first.` `Ctrl+c` during a query cancels it and does not quit. Quitting removes editor temp files.
