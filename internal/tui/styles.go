@@ -20,6 +20,9 @@ type styles struct {
 	mode   lipgloss.Style // the mode block, background set per mode
 	read   lipgloss.Style
 	write  lipgloss.Style
+	failed lipgloss.Style
+
+	cursorCell lipgloss.Style // the selected cell of the grid
 
 	tabCurrent lipgloss.Style
 	tabOther   lipgloss.Style
@@ -40,9 +43,12 @@ func newStyles(t theme.Theme) styles {
 		mode:   lipgloss.NewStyle().Foreground(t.ModeFg).Bold(true).Padding(0, 1),
 		read:   status.Foreground(t.Read).Padding(0, 1),
 		write:  status.Foreground(t.Write).Bold(true).Padding(0, 1),
+		failed: status.Foreground(t.Error).Bold(true).Padding(0, 1),
 
-		tabCurrent: status.Foreground(t.Normal).Bold(true),
-		tabOther:   status.Foreground(t.Dim),
+		cursorCell: lipgloss.NewStyle().Background(t.Selection).Foreground(t.CursorLineNr).Bold(true),
+
+		tabCurrent: lipgloss.NewStyle().Background(t.StatusBg).Foreground(t.Fg).Bold(true),
+		tabOther:   lipgloss.NewStyle().Foreground(t.Dim),
 		editor: editor.Styles{
 			LineNr:       lipgloss.NewStyle().Foreground(t.LineNr),
 			CursorLineNr: lipgloss.NewStyle().Foreground(t.CursorLineNr).Bold(true),

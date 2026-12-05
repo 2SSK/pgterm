@@ -73,7 +73,9 @@ type Editor struct {
 }
 
 func New() Editor {
-	return Editor{buf: newBuffer(""), focused: true, styles: DefaultStyles()}
+	// At least 1×1 from the start: Bubble Tea draws once before the first
+	// window size arrives, and a zero height breaks the scroll arithmetic.
+	return Editor{buf: newBuffer(""), width: 1, height: 1, focused: true, styles: DefaultStyles()}
 }
 
 func (e *Editor) SetSize(width, height int) {

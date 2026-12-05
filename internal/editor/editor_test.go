@@ -245,3 +245,12 @@ func TestScrollRecoversAfterShrink(t *testing.T) {
 		t.Errorf("first line must be visible again when there is room:\n%s", e.View(Highlight{}))
 	}
 }
+
+func TestViewBeforeSize(t *testing.T) {
+	e := New()
+	e.SetValue("select 1")
+	_ = e.View(Highlight{}) // must not panic before the first SetSize
+	if x, y := e.ScreenCursor(); y != 0 || x < 0 {
+		t.Errorf("cursor = %d,%d", x, y)
+	}
+}
