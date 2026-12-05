@@ -34,6 +34,8 @@ type database interface {
 	Commit(ctx context.Context) (string, error)
 	Rollback(ctx context.Context) error
 	TxStatus() db.TxStatus
+	Databases(ctx context.Context) ([]db.DatabaseInfo, error)
+	Close(ctx context.Context) error
 }
 
 // saver keeps a connection's tabs between runs.
@@ -134,6 +136,15 @@ type Model struct {
 	relative bool   // editor option: relative line numbers
 	escape   string // editor option: insert-mode escape keys
 
+	sw        Switcher
+	connStore ConnectionStore
+	conns     []ConnectionInfo
+	connName  string
+	win       connWindow
+	help      picker // the ? window
+	helpOpen  bool
+	leader    bool // Space was pressed in normal mode: the next key is a command
+
 	tabs   []tab
 	cur    int // index into tabs
 	nextID int
@@ -177,6 +188,11 @@ type Options struct {
 	NullString     string // how NULL reads in results; "" is "NULL"
 	RelativeNumber bool
 	InsertEscape   string // e.g. "jk"
+
+	Switch         Switcher         // \c and the connections window; nil: not available
+	ConnStore      ConnectionStore  // adds, edits, deletes connections; nil: read-only list
+	Connections    []ConnectionInfo // named connections, for the window
+	ConnectionName string           // the open one; "" for a URL
 }
 
 // New builds the screen for one session.
@@ -194,8 +210,16 @@ func New(d database, o Options) Model {
 		db: d, label: o.Label, st: newStyles(o.Theme, o.NullString), cmdline: ti,
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
+		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(),
+		connStore: o.ConnStore,
 	}
-	ws, lib := o.Workspace, o.Library
+	m.restore(o.Workspace)
+	return m
+}
+
+// restore opens the tabs of a saved workspace, or one empty tab.
+func (m *Model) restore(ws workspace.Workspace) {
+	lib := m.lib
 	for i, t := range ws.Tabs {
 		m.openTab(i, t.Name)
 		m.tab().ed.SetValue(t.SQL)
@@ -210,7 +234,6 @@ func New(d database, o Options) Model {
 		m.openTab(0, "")
 	}
 	m.cur = min(max(ws.Current, 0), len(m.tabs)-1)
-	return m
 }
 
 // Workspace is the tabs to save: their names and SQL, and which is current.
@@ -220,6 +243,15 @@ func (m Model) Workspace() workspace.Workspace {
 		ws.Tabs = append(ws.Tabs, workspace.Tab{Name: t.name, SQL: t.ed.Value(), Saved: t.saved})
 	}
 	return ws
+}
+
+// SaveTabs saves the open tabs to the current connection's store. After a
+// switch that is the new connection's, so callers must not keep their own.
+func (m Model) SaveTabs() error {
+	if m.store == nil {
+		return nil
+	}
+	return m.store.Save(m.Workspace())
 }
 
 func sameWorkspace(a, b workspace.Workspace) bool {
@@ -336,6 +368,20 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			cmd = txTick()
 		}
 
+	case switchedMsg:
+		m.switched(msg)
+
+	case dbListMsg:
+		m.running = false
+		m.win.dbs = msg.dbs
+		m.win.pick.items = m.connItems()
+		if msg.err != nil {
+			m.win.err = "Databases not listed: " + msg.err.Error()
+		}
+
+	case connsChangedMsg:
+		m.connsChanged(msg)
+
 	case querySavedMsg:
 		if msg.err != nil {
 			m.message = m.st.err.Render("Not saved: " + msg.err.Error())
@@ -384,6 +430,22 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.cmdActive {
 		return m.cmdKey(k)
 	}
+	if m.win.open {
+		return m.connKey(k)
+	}
+	if m.helpOpen {
+		return m.helpKey(k)
+	}
+	if m.leader {
+		m.leader = false
+		switch k.String() {
+		case "c":
+			return m.openConnWindow()
+		case "w":
+			return m.setAccess(!m.write)
+		}
+		return nil
+	}
 	if m.cellOpen {
 		return m.cellKey(k.String())
 	}
@@ -410,6 +472,15 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	m.message = ""
 	t := m.tab()
+	if t.ed.Mode() == editor.Normal && t.ed.Pending() == "" {
+		switch k.String() {
+		case "space":
+			m.leader = true
+			return nil
+		case "?":
+			return m.openHelp()
+		}
+	}
 	switch t.ed.Key(k) {
 	case editor.Run:
 		return m.run()
@@ -619,6 +690,10 @@ func (m *Model) execute(line string) tea.Cmd {
 		return m.saveQuery(arg, name == "w!", false)
 	case "fmt", "format":
 		m.format()
+	case "conn", "connections":
+		return m.openConnWindow()
+	case "help", "h":
+		return m.openHelp()
 	case "tabn", "tabnext":
 		m.cur = (m.cur + 1) % len(m.tabs)
 	case "tabp", "tabprevious", "tabN", "tabNext":
@@ -777,6 +852,8 @@ func (m *Model) outputKey(key string) tea.Cmd {
 		if _, ok := cellValue(m.tab().result, *g); ok {
 			m.cellOpen, m.cellTop = true, 0
 		}
+	case "?":
+		return m.openHelp()
 	case "x":
 		m.record = !m.record
 	case "y":
@@ -874,28 +951,32 @@ func (m Model) target() (sql string, statements int) {
 
 // metaCommand turns a psql backslash line into its catalog query. done
 // means it was handled here (a display toggle or an error) and nothing runs.
-func (m *Model) metaCommand(sql string, statements int) (query string, isMeta, done bool) {
+func (m *Model) metaCommand(sql string, statements int) (query string, isMeta bool, run tea.Cmd, done bool) {
 	if !strings.HasPrefix(strings.TrimSpace(sql), `\`) && !strings.Contains(sql, "\n\\") {
-		return sql, false, false
+		return sql, false, nil, false
 	}
 	if statements > 1 {
 		m.message = m.st.err.Render("A meta-command runs on its own: put the cursor on it, without a selection.")
-		return "", true, true
+		return "", true, nil, true
 	}
 	cmd, err := meta.Parse(sql)
 	switch {
 	case err != nil:
 		m.message = m.st.err.Render(err.Error())
-		return "", true, true
+		return "", true, nil, true
+	case cmd.Connect && cmd.Database == "":
+		return "", true, m.openConnWindow(), true
+	case cmd.Connect:
+		return "", true, m.switchDatabase(cmd.Database), true
 	case cmd.Record:
 		m.record = !m.record
 		m.message = "Record view off."
 		if m.record {
 			m.message = "Record view on: one row at a time. \\x again for the sheet."
 		}
-		return "", true, true
+		return "", true, nil, true
 	}
-	return cmd.SQL, true, false
+	return cmd.SQL, true, nil, false
 }
 
 // run starts the target SQL off the event loop. One connection means one
@@ -911,9 +992,9 @@ func (m *Model) run() tea.Cmd {
 	if n == 0 {
 		return nil
 	}
-	sql, isMeta, done := m.metaCommand(sql, n)
+	sql, isMeta, metaCmd, done := m.metaCommand(sql, n)
 	if done {
-		return nil
+		return metaCmd
 	}
 	// Q1: VACUUM and friends cannot run in a transaction block, so they never
 	// get pgterm's BEGIN and are refused while one is open.
@@ -979,7 +1060,7 @@ func (m Model) hint() string {
 	case mode == editor.Insert:
 		return "esc normal · " + run + " run"
 	case mode == editor.Normal:
-		return "i insert · enter run · ctrl+t new tab · ctrl+w close · alt+h/l switch · ctrl+j output"
+		return "? keys · i insert · enter run · space c connections · space w read/write · ctrl+t new tab · alt+h/l switch"
 	default:
 		return run + " run selection · y yank · d delete · esc cancel"
 	}
@@ -1144,6 +1225,26 @@ func (m Model) View() tea.View {
 	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left, parts...)
+	var winCursor *tea.Cursor
+	overlay := func(box string, cx, cy int) {
+		x, y := m.centre(box)
+		content = lipgloss.NewCompositor(
+			lipgloss.NewLayer(content),
+			lipgloss.NewLayer(box).X(x).Y(y).Z(1),
+		).Render()
+		if cx >= 0 {
+			winCursor = tea.NewCursor(x+cx, y+cy)
+			winCursor.Shape = tea.CursorBar
+		}
+	}
+	if m.win.open {
+		overlay(m.connBox())
+	}
+	if m.helpOpen {
+		p := m.help
+		p.hint = m.st.dim.Render(p.hint)
+		overlay(m.st.pickerView(p, m.width, m.height), -1, 0)
+	}
 	if m.cellOpen {
 		box := m.st.cellBox(t.result, t.grid, m.width, m.height, m.cellTop)
 		x := max((m.width-lipgloss.Width(box))/2, 0)
@@ -1158,6 +1259,8 @@ func (m Model) View() tea.View {
 	v.BackgroundColor = m.st.theme.Bg
 	v.ForegroundColor = m.st.theme.Fg
 	switch {
+	case m.win.open || m.helpOpen:
+		v.Cursor = winCursor
 	case m.cmdActive:
 		if c := m.cmdline.Cursor(); c != nil {
 			c.Y = m.height - 1 // the message line

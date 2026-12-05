@@ -17,12 +17,14 @@ import (
 // Command is what a backslash line asks for: a query to run, or a display
 // change.
 type Command struct {
-	SQL    string // the catalog query; empty for display commands
-	Record bool   // \x: toggle the one-row record view
+	SQL      string // the catalog query; empty for the commands below
+	Record   bool   // \x: toggle the one-row record view
+	Connect  bool   // \c: switch database; Database empty opens the window
+	Database string
 }
 
 // Help lists the supported commands, for error messages and :help.
-const Help = `\l \d [name] \dt \dv \dm \di \ds \dn \df \du \x`
+const Help = `\l \c [db] \d [name] \dt \dv \dm \di \ds \dn \df \du \x`
 
 // Parse reads one meta-command line such as `\dt public.*`.
 func Parse(line string) (Command, error) {
@@ -33,7 +35,14 @@ func Parse(line string) (Command, error) {
 	name := strings.TrimSuffix(fields[0], "+") // \dt+ shows sizes; ours always do
 	switch name {
 	case `\c`, `\connect`:
-		return Command{}, errors.New(`\c comes with the connections window: start pgterm <name> for now`)
+		if len(fields) > 2 {
+			return Command{}, errors.New(`\c takes one database name; other connections are in the window (\c alone)`)
+		}
+		cmd := Command{Connect: true}
+		if len(fields) == 2 {
+			cmd.Database = strings.Trim(fields[1], `"`)
+		}
+		return cmd, nil
 	case `\copy`:
 		return Command{}, errors.New(`\copy is not supported yet (open decision D8)`)
 	}

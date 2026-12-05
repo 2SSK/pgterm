@@ -33,7 +33,7 @@ func TestParse(t *testing.T) {
 		{`\df`, []string{"FROM pg_proc", "pg_function_is_visible"}, ""},
 		{`\du`, []string{"FROM pg_roles"}, ""},
 		{`\dt it's`, []string{`'^(it''s)$'`}, ""},
-		{`\c prod`, nil, "connections window"},
+
 		{`\copy t to x.csv`, nil, "D8"},
 		{`\zz`, nil, `\zz is not supported. Try:`},
 		{`\dt a b`, nil, "at most one pattern"},
@@ -58,6 +58,15 @@ func TestParse(t *testing.T) {
 		})
 	}
 
+	if cmd, err := Parse(`\c other_db`); err != nil || !cmd.Connect || cmd.Database != "other_db" {
+		t.Errorf(`\c other_db = %+v, %v`, cmd, err)
+	}
+	if cmd, err := Parse(`\c`); err != nil || !cmd.Connect || cmd.Database != "" {
+		t.Errorf(`\c = %+v, %v`, cmd, err)
+	}
+	if _, err := Parse(`\c db user host`); err == nil {
+		t.Error(`\c with user and host is not supported`)
+	}
 	if cmd, err := Parse(`\x`); err != nil || !cmd.Record || cmd.SQL != "" {
 		t.Errorf(`\x = %+v, %v`, cmd, err)
 	}

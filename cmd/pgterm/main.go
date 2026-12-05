@@ -11,13 +11,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
+	"sort"
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
 
 	"github.com/2SSK/pgterm/internal/config"
 	"github.com/2SSK/pgterm/internal/connect"
+	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/tui"
@@ -84,9 +87,9 @@ func run(args []string) error {
 	// The process is exiting; a failed close has nothing left to protect.
 	defer func() { _ = conn.Close(context.Background()) }()
 
-	label, key := conn.Label(), conn.Label()
-	if target.Name != "" {
-		label, key = target.Name+" · "+conn.Label(), target.Name
+	key := target.Name
+	if key == "" {
+		key = conn.Label()
 	}
 	tabsDir, err := workspace.DefaultDir()
 	if err != nil {
@@ -102,8 +105,9 @@ func run(args []string) error {
 		return err
 	}
 
+	sw := connect.NewSwitcher(cfg, path, target)
 	final, err := tea.NewProgram(tui.New(conn, tui.Options{
-		Label:          label,
+		Label:          label(target, conn),
 		Workspace:      ws,
 		Store:          store,
 		Library:        library.Open(queryDir),
@@ -111,17 +115,72 @@ func run(args []string) error {
 		NullString:     cfg.Main.NullString,
 		RelativeNumber: cfg.Editor.RelativeNumber,
 		InsertEscape:   cfg.Editor.InsertEscape,
+		Switch:         switcher{sw: sw, tabsDir: tabsDir},
+		ConnStore:      connStore{path: path, sw: sw, tabsDir: tabsDir},
+		Connections:    connections(cfg),
+		ConnectionName: target.Name,
 	})).Run()
 	if err != nil {
 		return fmt.Errorf("run tui: %w", err)
 	}
 	// Edits from the last second before quitting have not been saved yet.
+	// After a switch the tabs belong to another connection, so the model
+	// saves them to its own store.
 	if m, ok := final.(tui.Model); ok {
-		if err := store.Save(m.Workspace()); err != nil {
+		if err := m.SaveTabs(); err != nil {
 			return fmt.Errorf("save tabs: %w", err)
 		}
 	}
 	return nil
+}
+
+func label(t connect.Target, conn *db.DB) string {
+	if t.Name == "" {
+		return conn.Label()
+	}
+	return t.Name + " · " + conn.Label()
+}
+
+// connections lists config.toml's connections for the window, by name.
+func connections(cfg config.Config) []tui.ConnectionInfo {
+	out := make([]tui.ConnectionInfo, 0, len(cfg.Connections))
+	for name, c := range cfg.Connections {
+		out = append(out, tui.ConnectionInfo{
+			Name: name, URL: c.URL, PasswordCommand: c.PasswordCommand,
+			Detail: connect.Describe(c.URL), Default: name == cfg.Main.DefaultConnection,
+		})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// switcher adapts connect.Switcher to the TUI: a connection switch also
+// brings that connection's saved tabs.
+type switcher struct {
+	sw      *connect.Switcher
+	tabsDir string
+}
+
+func (s switcher) Database(ctx context.Context, name string) (tui.Session, error) {
+	conn, t, err := s.sw.Database(ctx, name)
+	if err != nil {
+		return tui.Session{}, err
+	}
+	return tui.Session{DB: conn, Name: t.Name, Label: label(t, conn)}, nil
+}
+
+func (s switcher) Connection(ctx context.Context, name string) (tui.Session, error) {
+	conn, t, err := s.sw.Connection(ctx, name)
+	if err != nil {
+		return tui.Session{}, err
+	}
+	store := workspace.Open(s.tabsDir, name)
+	ws, err := store.Load()
+	if err != nil {
+		_ = conn.Close(ctx)
+		return tui.Session{}, err
+	}
+	return tui.Session{DB: conn, Name: name, Label: label(t, conn), Store: store, Workspace: ws}, nil
 }
 
 // promptPassword asks on the terminal, without echo. It refuses when stdin
@@ -135,4 +194,36 @@ func promptPassword(label string) (string, error) {
 	b, err := term.ReadPassword(fd)
 	fmt.Fprintln(os.Stderr)
 	return string(b), err
+}
+
+// connStore edits connections in config.toml for the connections window.
+// A renamed connection keeps its saved tabs.
+type connStore struct {
+	path    string
+	sw      *connect.Switcher
+	tabsDir string
+}
+
+func (s connStore) Save(old string, c tui.ConnectionInfo) ([]tui.ConnectionInfo, error) {
+	cfg, err := config.SaveConnection(s.path, old, c.Name, config.Connection{URL: c.URL, PasswordCommand: c.PasswordCommand})
+	if err != nil {
+		return nil, err
+	}
+	if old != "" && old != c.Name {
+		from, to := workspace.Open(s.tabsDir, old).Path(), workspace.Open(s.tabsDir, c.Name).Path()
+		if err := os.Rename(from, to); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("saved, but its tabs were not moved: %w", err)
+		}
+	}
+	s.sw.SetConfig(cfg)
+	return connections(cfg), nil
+}
+
+func (s connStore) Delete(name string) ([]tui.ConnectionInfo, error) {
+	cfg, err := config.DeleteConnection(s.path, name)
+	if err != nil {
+		return nil, err
+	}
+	s.sw.SetConfig(cfg)
+	return connections(cfg), nil
 }

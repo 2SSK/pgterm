@@ -8,9 +8,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -141,4 +143,122 @@ func runPasswordCommand(ctx context.Context, cmd string) (string, error) {
 		return "", errors.New("password_command printed nothing")
 	}
 	return string(line), nil
+}
+
+// WithDatabase returns url pointing at another database on the same server,
+// keeping the user, host, port and options: what psql's \c dbname does.
+func WithDatabase(dsn, dbname string) (string, error) {
+	if dbname == "" {
+		return "", errors.New("which database? \\c <name>")
+	}
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			return "", fmt.Errorf("parse url: %w", err)
+		}
+		u.Path = "/" + dbname
+		u.RawPath = ""
+		return u.String(), nil
+	}
+	// key=value form: a later dbname overrides an earlier one.
+	fields := strings.Fields(dsn)
+	kept := fields[:0]
+	for _, f := range fields {
+		if !strings.HasPrefix(f, "dbname=") {
+			kept = append(kept, f)
+		}
+	}
+	quoted := "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(dbname) + "'"
+	return strings.Join(append(kept, "dbname="+quoted), " "), nil
+}
+
+// Switcher opens other databases and connections for a running session.
+// Inside the TUI there is no terminal to prompt on, so passwords come only
+// from PGPASSWORD, ~/.pgpass and password_command.
+type Switcher struct {
+	mu      sync.Mutex
+	cfg     config.Config
+	path    string
+	current Target
+}
+
+func NewSwitcher(cfg config.Config, path string, current Target) *Switcher {
+	return &Switcher{cfg: cfg, path: path, current: current}
+}
+
+// Current is the target of the open session.
+func (s *Switcher) Current() Target {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.current
+}
+
+// SetConfig replaces the configuration after config.toml was edited.
+func (s *Switcher) SetConfig(cfg config.Config) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg = cfg
+}
+
+func noPrompt(string) (string, error) {
+	return "", errors.New("no terminal to ask on")
+}
+
+// Database opens another database on the current server (\c dbname).
+func (s *Switcher) Database(ctx context.Context, dbname string) (*db.DB, Target, error) {
+	t := s.Current()
+	u, err := WithDatabase(t.URL, dbname)
+	if err != nil {
+		return nil, Target{}, err
+	}
+	t.URL = u
+	conn, err := Open(ctx, t, noPrompt)
+	if err != nil {
+		return nil, Target{}, withPasswordHint(err)
+	}
+	s.mu.Lock()
+	s.current = t
+	s.mu.Unlock()
+	return conn, t, nil
+}
+
+// Connection opens a named connection from config.toml.
+func (s *Switcher) Connection(ctx context.Context, name string) (*db.DB, Target, error) {
+	s.mu.Lock()
+	c, ok := s.cfg.Connections[name]
+	s.mu.Unlock()
+	if !ok {
+		return nil, Target{}, fmt.Errorf("no connection named %q in %s", name, s.path)
+	}
+	t := Target{Name: name, URL: c.URL, PasswordCommand: c.PasswordCommand}
+	conn, err := Open(ctx, t, noPrompt)
+	if err != nil {
+		return nil, Target{}, withPasswordHint(err)
+	}
+	s.mu.Lock()
+	s.current = t
+	s.mu.Unlock()
+	return conn, t, nil
+}
+
+func withPasswordHint(err error) error {
+	if passwordRejected(err) {
+		return fmt.Errorf("%w (inside pgterm there is no prompt: use ~/.pgpass or password_command)", err)
+	}
+	return err
+}
+
+// Describe shows a connection URL without secrets, as user@host:port/db.
+// key=value strings are shown as they are; they hold no password, as
+// config.toml refuses one.
+func Describe(dsn string) string {
+	u, err := url.Parse(dsn)
+	if err != nil || u.Scheme == "" {
+		return dsn
+	}
+	host := u.Host
+	if u.Port() == "" {
+		host += ":5432"
+	}
+	return u.User.Username() + "@" + host + u.Path
 }

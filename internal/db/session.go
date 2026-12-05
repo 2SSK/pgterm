@@ -58,3 +58,35 @@ func (db *DB) Rollback(ctx context.Context) error {
 	_, err := db.Query(ctx, "ROLLBACK")
 	return err
 }
+
+// DatabaseInfo describes one database on the server, for the connections
+// window.
+type DatabaseInfo struct {
+	Name      string
+	Owner     string
+	Size      string // "" when the user may not connect to it
+	Encoding  string
+	Template  bool
+	AllowConn bool // false for template0: the server refuses connections
+}
+
+// Databases lists every database on the server, templates included.
+func (db *DB) Databases(ctx context.Context) ([]DatabaseInfo, error) {
+	res, err := db.Query(ctx, `SELECT d.datname, pg_get_userbyid(d.datdba),
+       CASE WHEN d.datallowconn AND has_database_privilege(d.oid, 'CONNECT')
+            THEN pg_size_pretty(pg_database_size(d.oid)) ELSE '' END,
+       pg_encoding_to_char(d.encoding), d.datistemplate, d.datallowconn
+  FROM pg_database d
+ ORDER BY d.datistemplate, d.datname`)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DatabaseInfo, len(res.Rows))
+	for i, r := range res.Rows {
+		out[i] = DatabaseInfo{
+			Name: string(r[0]), Owner: string(r[1]), Size: string(r[2]), Encoding: string(r[3]),
+			Template: string(r[4]) == "t", AllowConn: string(r[5]) == "t",
+		}
+	}
+	return out, nil
+}

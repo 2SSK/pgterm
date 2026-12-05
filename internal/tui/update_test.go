@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -85,6 +86,19 @@ func (f *fakeDB) Rollback(context.Context) error {
 }
 
 func (f *fakeDB) TxStatus() db.TxStatus { return f.status() }
+
+func (f *fakeDB) Databases(context.Context) ([]db.DatabaseInfo, error) {
+	f.log = append(f.log, "Databases")
+	return []db.DatabaseInfo{
+		{Name: "other", AllowConn: true}, {Name: "postgres", AllowConn: true, Size: "8 MB"}, {Name: "testdb", AllowConn: true},
+		{Name: "template0", Template: true}, {Name: "template1", Template: true, AllowConn: true},
+	}, nil
+}
+
+func (f *fakeDB) Close(context.Context) error {
+	f.log = append(f.log, "Close")
+	return nil
+}
 
 var (
 	ctrlEnter = tea.KeyPressMsg{Code: tea.KeyEnter, Mod: tea.ModCtrl}
@@ -1321,6 +1335,383 @@ func TestMetaCommands(t *testing.T) {
 		m, cmd := update(t, m, char('V'), char('j'), ctrlR)
 		if cmd != nil || f.calls != 0 || !strings.Contains(ansi.Strip(m.message), "on its own") {
 			t.Errorf("calls=%d message=%q", f.calls, m.message)
+		}
+	})
+}
+
+// fakeSwitcher opens fake sessions and records what was asked.
+type fakeSwitcher struct {
+	asked []string
+	err   error
+	tabs  workspace.Workspace
+	next  *fakeDB
+}
+
+func (s *fakeSwitcher) Database(_ context.Context, name string) (Session, error) {
+	s.asked = append(s.asked, "db:"+name)
+	if s.err != nil {
+		return Session{}, s.err
+	}
+	return Session{DB: s.next, Label: "me@h:5432/" + name}, nil
+}
+
+func (s *fakeSwitcher) Connection(_ context.Context, name string) (Session, error) {
+	s.asked = append(s.asked, "conn:"+name)
+	if s.err != nil {
+		return Session{}, s.err
+	}
+	return Session{DB: s.next, Name: name, Label: name + " · me@other:5432/app", Store: &fakeStore{}, Workspace: s.tabs}, nil
+}
+
+func switchModel(t *testing.T, sw *fakeSwitcher) (Model, *fakeDB) {
+	t.Helper()
+	old := &fakeDB{}
+	m := New(old, Options{
+		Label: "local · me@h:5432/testdb", Switch: sw, ConnectionName: "local", Store: &fakeStore{},
+		Connections: []ConnectionInfo{{Name: "local", Detail: "me@h:5432/testdb"}, {Name: "prod", Detail: "app@db:5432/app"}},
+	})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.tab().ed.SetValue("select 1")
+	return m, old
+}
+
+func TestBackslashC(t *testing.T) {
+	sw := &fakeSwitcher{next: &fakeDB{}}
+	m, old := switchModel(t, sw)
+	m.write = true
+	m.tab().ed.SetValue("\\c other")
+	m, cmd := update(t, m, ctrlR)
+	if !m.running || cmd == nil {
+		t.Fatal("\\c dbname switches off the event loop")
+	}
+	m, _ = update(t, m, cmd())
+	if sw.asked[0] != "db:other" || m.db != sw.next || m.label != "me@h:5432/other" {
+		t.Fatalf("asked=%v label=%q", sw.asked, m.label)
+	}
+	if old.log[len(old.log)-1] != "Close" {
+		t.Error("the old session is closed")
+	}
+	if m.write || m.running || !strings.Contains(m.message, "read-only session") {
+		t.Errorf("a new session is read-only: write=%v message=%q", m.write, m.message)
+	}
+	if len(m.tabs) != 1 || m.tab().ed.Value() != "\\c other" {
+		t.Error("\\c keeps the open tabs")
+	}
+
+	t.Run("refused with an open transaction", func(t *testing.T) {
+		sw := &fakeSwitcher{next: &fakeDB{}}
+		m, _ := switchModel(t, sw)
+		m.tx = db.TxOpen
+		m.tab().ed.SetValue("\\c other")
+		m, cmd := update(t, m, ctrlR)
+		if cmd != nil || len(sw.asked) != 0 || !strings.Contains(ansi.Strip(m.message), ":commit or :rollback") {
+			t.Errorf("asked=%v message=%q", sw.asked, m.message)
+		}
+	})
+
+	t.Run("a failed switch keeps the session", func(t *testing.T) {
+		sw := &fakeSwitcher{err: errors.New("password authentication failed")}
+		m, old := switchModel(t, sw)
+		m.tab().ed.SetValue("\\c other")
+		m, cmd := update(t, m, ctrlR)
+		m, _ = update(t, m, cmd())
+		if m.db != old || !strings.Contains(ansi.Strip(m.message), "Not switched: password authentication failed") {
+			t.Errorf("message = %q", m.message)
+		}
+		if len(old.log) != 0 {
+			t.Error("the old session is not closed when the switch fails")
+		}
+	})
+}
+
+// fakeConnStore keeps connections in memory.
+type fakeConnStore struct {
+	conns []ConnectionInfo
+	err   error
+}
+
+func (f *fakeConnStore) Save(old string, c ConnectionInfo) ([]ConnectionInfo, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	out := []ConnectionInfo{}
+	for _, x := range f.conns {
+		if x.Name != old {
+			out = append(out, x)
+		}
+	}
+	f.conns = append(out, c)
+	return f.conns, nil
+}
+
+func (f *fakeConnStore) Delete(name string) ([]ConnectionInfo, error) {
+	out := []ConnectionInfo{}
+	for _, x := range f.conns {
+		if x.Name != name {
+			out = append(out, x)
+		}
+	}
+	f.conns = out
+	return out, nil
+}
+
+// openWindow opens the connections window and delivers the database list.
+func openWindow(t *testing.T, m Model) Model {
+	t.Helper()
+	m, cmd := update(t, m, char(' '), char('c'))
+	if !m.win.open {
+		t.Fatal("space c opens the window")
+	}
+	return apply(t, m, func() tea.Msg { // the Databases call, alone or in a batch
+		msg := cmd()
+		batch, ok := msg.(tea.BatchMsg)
+		if !ok {
+			return msg
+		}
+		for _, c := range batch {
+			if c == nil {
+				continue
+			}
+			if msg, ok := c().(dbListMsg); ok {
+				return msg
+			}
+		}
+		return nil
+	})
+}
+
+func boxText(m Model) string {
+	box, _, _ := m.connBox()
+	return ansi.Strip(box)
+}
+
+func TestConnectionsWindow(t *testing.T) {
+	sw := &fakeSwitcher{next: &fakeDB{}, tabs: workspace.Workspace{Tabs: []workspace.Tab{{Name: "prod work", SQL: "select 2"}}}}
+	m, _ := switchModel(t, sw)
+	m = openWindow(t, m)
+
+	box := boxText(m)
+	for _, want := range []string{"Connections ─ Databases", "● local", "prod", "ctrl+n new", "1 of 2", "PGPASSWORD"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("connections page lacks %q:\n%s", want, box)
+		}
+	}
+	if strings.Contains(box, "template1") {
+		t.Errorf("databases are on their own page:\n%s", box)
+	}
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+	box = boxText(m)
+	for _, want := range []string{"● testdb", "other", "template0", "template1", "tab connections", "of 5"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("databases page lacks %q:\n%s", want, box)
+		}
+	}
+	if it, _ := m.win.pick.selected(); it.label != "testdb" {
+		t.Errorf("the open database is selected, got %q", it.label)
+	}
+	m = typeKeys(t, m, "oth")
+	if items := m.win.pick.matches(); len(items) != 1 || items[0].label != "other" {
+		t.Fatalf("typing filters: %+v", items)
+	}
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace}, tea.KeyPressMsg{Code: tea.KeyBackspace}, tea.KeyPressMsg{Code: tea.KeyBackspace})
+
+	t.Run("template0 refuses, with the reason", func(t *testing.T) {
+		m := typeKeys(t, m, "template0")
+		m, cmd := update(t, m, enter)
+		if cmd != nil || !m.win.open || !strings.Contains(m.win.err, "allows no connections") {
+			t.Errorf("err = %q", m.win.err)
+		}
+	})
+
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab}, tea.KeyPressMsg{Code: tea.KeyDown})
+	m, cmd := update(t, m, enter)
+	if m.win.open || cmd == nil {
+		t.Fatal("enter switches and closes the window")
+	}
+	m, _ = update(t, m, cmd())
+	if sw.asked[0] != "conn:prod" || m.connName != "prod" {
+		t.Fatalf("asked=%v connName=%q", sw.asked, m.connName)
+	}
+	if len(m.tabs) != 1 || m.tab().name != "prod work" || m.tab().ed.Value() != "select 2" {
+		t.Errorf("prod's saved tabs replace the open ones: %d %q", len(m.tabs), m.tab().name)
+	}
+
+	t.Run("the current entry does not reconnect", func(t *testing.T) {
+		m, _ := switchModel(t, &fakeSwitcher{})
+		m, _ = ex(t, m, "conn")
+		m, cmd := update(t, m, enter)
+		if cmd != nil || !strings.Contains(m.message, "Already connected to local") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+	t.Run("esc closes; a bare \\c opens it", func(t *testing.T) {
+		m, _ := switchModel(t, &fakeSwitcher{})
+		m.tab().ed.SetValue("\\c")
+		m, _ = update(t, m, ctrlR)
+		if !m.win.open {
+			t.Fatal("\\c alone opens the window")
+		}
+		m, _ = update(t, m, esc)
+		if m.win.open {
+			t.Error("esc closes it")
+		}
+	})
+}
+
+func TestConnectionForm(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	store := &fakeConnStore{conns: []ConnectionInfo{{Name: "local", URL: "postgres://me@h/testdb"}, {Name: "prod", URL: "postgres://app@db/app"}}}
+	m, _ := switchModel(t, &fakeSwitcher{})
+	m.connStore, m.conns = store, store.conns
+	m = openWindow(t, m)
+
+	m, _ = update(t, m, ctrl('n'))
+	if m.win.form == nil {
+		t.Fatal("ctrl+n opens the form")
+	}
+	if box := boxText(m); !strings.Contains(box, "New connection") || !strings.Contains(box, "password_command") || !strings.Contains(box, "~/.pgpass") {
+		t.Errorf("form:\n%s", box)
+	}
+	m = typeKeys(t, m, "stage")
+	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+	m = typeKeys(t, m, "postgres://me@stage/app")
+	m, cmd := update(t, m, enter)
+	m = apply(t, m, cmd)
+	if m.win.form != nil || len(store.conns) != 3 || store.conns[2].URL != "postgres://me@stage/app" {
+		t.Fatalf("saved: form=%v conns=%+v", m.win.form, store.conns)
+	}
+	if it, _ := m.win.pick.selected(); it.label != "stage" {
+		t.Errorf("the new connection is selected, got %q", it.label)
+	}
+
+	m, _ = update(t, m, ctrl('e'))
+	if m.win.form == nil || m.win.form.old != "stage" || m.win.form.fields[1].Value() != "postgres://me@stage/app" {
+		t.Fatal("ctrl+e opens the form filled in")
+	}
+	m, _ = update(t, m, esc)
+	if m.win.form != nil || !m.win.open {
+		t.Fatal("esc leaves the form, not the window")
+	}
+
+	m, _ = update(t, m, ctrl('x'))
+	if !strings.Contains(boxText(m), "Delete stage?") {
+		t.Fatalf("ctrl+x asks:\n%s", boxText(m))
+	}
+	m, cmd = update(t, m, char('y'))
+	m = apply(t, m, cmd)
+	if len(store.conns) != 2 {
+		t.Errorf("y deletes: %+v", store.conns)
+	}
+
+	t.Run("the open connection cannot be deleted", func(t *testing.T) {
+		m := typeKeys(t, m, "local")
+		m, _ = update(t, m, ctrl('x'))
+		if m.win.deleting != "" || !strings.Contains(m.win.err, "connected to local") {
+			t.Errorf("deleting=%q err=%q", m.win.deleting, m.win.err)
+		}
+	})
+	t.Run("a refused save keeps the form with the reason", func(t *testing.T) {
+		store.err = errors.New(`name "my db": use letters, digits, - and _`)
+		m, _ := update(t, m, ctrl('n'))
+		m = typeKeys(t, m, "my db")
+		m, cmd := update(t, m, ctrl('s'))
+		m = apply(t, m, cmd)
+		if m.win.form == nil || !strings.Contains(m.win.form.err, "letters, digits") {
+			t.Errorf("form=%v", m.win.form)
+		}
+		store.err = nil
+	})
+}
+
+func TestPickerSize(t *testing.T) {
+	for _, c := range []struct{ w, h, ww, wh int }{
+		{100, 40, 80, 32}, {300, 100, 180, 50}, {80, 18, 64, 14}, {50, 10, 50, 10},
+	} {
+		if w, h := pickerSize(c.w, c.h); w != c.ww || h != c.wh {
+			t.Errorf("pickerSize(%d, %d) = %d, %d; want %d, %d", c.w, c.h, w, h, c.ww, c.wh)
+		}
+	}
+	st := newStyles(theme.TokyoNight(), "NULL")
+	p := newPicker("esc close", "Test")
+	p.open([]pickItem{{label: "a"}})
+	few := st.pickerView(p, 100, 40)
+	var many []pickItem
+	for i := range 200 {
+		many = append(many, pickItem{label: fmt.Sprint(i)})
+	}
+	p.open(many)
+	lots := st.pickerView(p, 100, 40)
+	if lipgloss.Width(few) != lipgloss.Width(lots) || lipgloss.Height(few) != lipgloss.Height(lots) {
+		t.Errorf("the window keeps its size: %dx%d vs %dx%d", lipgloss.Width(few), lipgloss.Height(few), lipgloss.Width(lots), lipgloss.Height(lots))
+	}
+	if lipgloss.Width(few) != 80 || lipgloss.Height(few) != 32 {
+		t.Errorf("window is %dx%d, want 80x32", lipgloss.Width(few), lipgloss.Height(few))
+	}
+}
+
+func TestSpaceWTogglesWrite(t *testing.T) {
+	f := &fakeDB{}
+	m := withSQL(f, "")
+	m, cmd := update(t, m, char(' '), char('w'))
+	m = apply(t, m, cmd)
+	if !m.write {
+		t.Fatal("space w allows writes")
+	}
+	m, cmd = update(t, m, char(' '), char('w'))
+	m = apply(t, m, cmd)
+	if m.write {
+		t.Fatal("space w again is read-only")
+	}
+}
+
+func TestHelpWindow(t *testing.T) {
+	m := withSQL(&fakeDB{}, "select 1")
+	m, _ = update(t, m, char('?'))
+	if !m.helpOpen {
+		t.Fatal("? opens the keys window")
+	}
+	box := m.st.pickerView(m.help, m.width, m.height)
+	for _, want := range []string{"Keybindings", "(type to filter)", "──  Run", "──  Session", "esc close"} {
+		if !strings.Contains(ansi.Strip(box), want) {
+			t.Errorf("window lacks %q", want)
+		}
+	}
+	m = typeKeys(t, m, "rollback")
+	if it, ok := m.help.selected(); !ok || !strings.Contains(it.label, ":rollback") {
+		t.Errorf("searching finds :rollback, got %+v", it)
+	}
+	if box := ansi.Strip(m.st.pickerView(m.help, m.width, m.height)); !strings.Contains(box, "/ rollback") || !strings.Contains(box, "FAILED TRANSACTION") {
+		t.Errorf("the filter shows in the border and the detail under the list:\n%s", box)
+	}
+	m, _ = update(t, m, esc)
+	if m.helpOpen || m.tab().ed.Value() != "select 1" {
+		t.Error("esc closes it, and typing in it never reaches the editor")
+	}
+
+	t.Run("every important key is documented", func(t *testing.T) {
+		var all strings.Builder
+		for _, b := range bindings {
+			all.WriteString(b.keys + " " + b.more + " ")
+		}
+		for _, key := range []string{"ctrl+enter", "ctrl+c", ":fmt", `\dt`, `\x`, "space w", ":rw", ":ro", ":commit", ":rollback",
+			`\c`, "space c", "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
+			if !strings.Contains(all.String(), key) {
+				t.Errorf("%q is not in the ? window", key)
+			}
+		}
+	})
+	t.Run("? from the output and :help", func(t *testing.T) {
+		m := withSQL(&fakeDB{}, "")
+		m, _ = update(t, m, ctrlJ, char('?'))
+		if !m.helpOpen {
+			t.Error("? in the output")
+		}
+		m, _ = update(t, m, esc)
+		m, _ = update(t, m, ctrlK)
+		m, _ = ex(t, m, "help")
+		if !m.helpOpen {
+			t.Error(":help")
 		}
 	})
 }

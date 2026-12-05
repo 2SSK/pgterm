@@ -25,7 +25,11 @@ type styles struct {
 	failed lipgloss.Style
 	warn   lipgloss.Style // a question that needs an answer
 
-	cursorCell lipgloss.Style // the selected cell of the grid
+	cursorCell  lipgloss.Style // the selected cell of the grid
+	selectedRow lipgloss.Style // a picker's selected row
+	frameLine   lipgloss.Style // a floating window's border
+	groupHead   lipgloss.Style // a heading in a picker
+	keyCol      lipgloss.Style // keys in the keys window
 
 	tabCurrent lipgloss.Style
 	tabOther   lipgloss.Style
@@ -50,7 +54,11 @@ func newStyles(t theme.Theme, nullText string) styles {
 		failed:   status.Foreground(t.Error).Bold(true).Padding(0, 1),
 		warn:     lipgloss.NewStyle().Foreground(t.Write).Bold(true),
 
-		cursorCell: lipgloss.NewStyle().Background(t.Selection).Foreground(t.CursorLineNr).Bold(true),
+		cursorCell:  lipgloss.NewStyle().Background(t.Selection).Foreground(t.CursorLineNr).Bold(true),
+		selectedRow: lipgloss.NewStyle().Background(t.RowBand).Foreground(t.Fg).Bold(true),
+		frameLine:   lipgloss.NewStyle().Foreground(t.Normal),
+		groupHead:   lipgloss.NewStyle().Foreground(t.String).Bold(true),
+		keyCol:      lipgloss.NewStyle().Foreground(t.Normal),
 
 		tabCurrent: lipgloss.NewStyle().Background(t.StatusBg).Foreground(t.Fg).Bold(true),
 		tabOther:   lipgloss.NewStyle().Foreground(t.Dim),

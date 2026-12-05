@@ -1,0 +1,84 @@
+package tui
+
+import tea "charm.land/bubbletea/v2"
+
+// binding is one row of the keys window, which is the reference for every
+// key pgterm binds; a test checks the important ones are in it.
+type binding struct {
+	group, keys, what, more string
+}
+
+var bindings = []binding{
+	{"Run", "⏎", "Run the statement under the cursor", "In normal mode. The statement under the cursor is bold, the others dim. With a selection, the selection runs."},
+	{"Run", "ctrl+enter", "Run, from any mode", "ctrl+r where the terminal cannot tell ctrl+enter from ⏎."},
+	{"Run", "ctrl+c", "Cancel the running query", "The server stops it with 57014 and the session stays usable. When nothing runs, ctrl+c is :q."},
+	{"Run", "=", "Format the statement", "Also :fmt. Left as it was if formatting would change the query; u undoes it."},
+	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
+	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},
+
+	{"Session", "space w", "Toggle read-only / writes", "Also :rw and :ro. Every session starts READ: the server refuses writes."},
+	{"Session", ":commit", "Commit the transaction", "In WRITE, the first statement opens a transaction; the bar shows TRANSACTION until you commit or roll back."},
+	{"Session", ":rollback", "Roll back the transaction", "The only way out of a FAILED TRANSACTION."},
+	{"Session", "space c", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
+	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
+
+	{"Tabs", "ctrl+t", "New tab", "Also :tabnew [name]. Tabs are kept per connection."},
+	{"Tabs", "ctrl+w", "Close the tab", "Also :q, which quits on the last tab. A tab with ● asks first; :q! does not."},
+	{"Tabs", "alt+h / alt+l", "Previous / next tab", "Also alt+← alt+→, gt and gT."},
+	{"Tabs", "alt+1 … alt+9", "Go to tab n", "Also {n}gt."},
+	{"Tabs", ":tabname", "Rename the tab", ""},
+	{"Tabs", "ctrl+s", "Save as a named query", "Also :w [name]; :w! replaces. Saved queries are .sql files shared by every connection; ● means not saved."},
+
+	{"Results", "ctrl+j", "Go to the results", "ctrl+k or esc goes back to the editor."},
+	{"Results", "hjkl", "Move between cells", "Also the arrows, 0 $ gg G, ctrl+d ctrl+u."},
+	{"Results", "⏎", "Open the cell", "The whole value; JSON indented."},
+	{"Results", "x", "Record view", ""},
+	{"Results", "y", "Copy the cell", "To the terminal clipboard (OSC 52)."},
+	{"Results", "f", "Full-size results", ""},
+
+	{"Editor", "i a o", "Insert", "Also I A O. esc, or insert_escape such as jk, returns to normal."},
+	{"Editor", "v V", "Select characters / lines", ""},
+	{"Editor", "d c y", "Delete, change, yank", "With a motion or text object: dw, ci(, yy, 2d3w."},
+	{"Editor", "p P", "Paste after / before", ""},
+	{"Editor", "u .", "Undo / repeat", ""},
+	{"Editor", "w b e", "Word motions", "Also W B E 0 ^ $ gg G f t F T ; , with counts."},
+	{"Editor", "x r ~ J", "Small edits", "Also X D C s S Y."},
+
+	{"App", "?", "Keybindings", "Also :help."},
+	{"App", ":qa", "Quit", "Refused during a transaction; :qa! quits anyway and the server rolls back."},
+}
+
+func helpItems() []pickItem {
+	items := make([]pickItem, len(bindings))
+	for i, b := range bindings {
+		detail := b.more
+		if detail == "" {
+			detail = b.what + "."
+		}
+		items[i] = pickItem{id: b.keys, group: b.group, label: b.keys, note: b.what, detail: detail}
+	}
+	return items
+}
+
+func newHelpWindow() picker {
+	p := newPicker("esc close", "Keybindings")
+	p.alignRight, p.details = true, true
+	return p
+}
+
+func (m *Model) openHelp() tea.Cmd {
+	m.helpOpen = true
+	return m.help.open(helpItems())
+}
+
+func (m *Model) helpKey(k tea.KeyPressMsg) tea.Cmd {
+	if cmd, used := m.help.key(k); used {
+		return cmd
+	}
+	switch k.String() {
+	case "esc", "enter", "ctrl+c":
+		m.helpOpen = false
+		m.help.close()
+	}
+	return nil
+}

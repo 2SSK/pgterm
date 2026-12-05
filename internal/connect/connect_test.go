@@ -131,3 +131,53 @@ func TestOpenPasswordOrder(t *testing.T) {
 		}
 	})
 }
+
+func TestWithDatabase(t *testing.T) {
+	tests := []struct{ in, db, want string }{
+		{"postgres://me@localhost:5432/app", "other", "postgres://me@localhost:5432/other"},
+		{"postgres://me@db/app?sslmode=verify-full", "x", "postgres://me@db/x?sslmode=verify-full"},
+		{"postgresql://me@db", "x", "postgresql://me@db/x"},
+		{"postgres://me@db/app", "my db", "postgres://me@db/my%20db"},
+		{"host=db user=me dbname=app", "x", "host=db user=me dbname='x'"},
+		{"host=db user=me", "it's", `host=db user=me dbname='it\'s'`},
+	}
+	for _, tt := range tests {
+		got, err := WithDatabase(tt.in, tt.db)
+		if err != nil || got != tt.want {
+			t.Errorf("WithDatabase(%q, %q) = %q, %v; want %q", tt.in, tt.db, got, err, tt.want)
+		}
+	}
+	if _, err := WithDatabase("postgres://me@db/app", ""); err == nil {
+		t.Error("an empty database name must fail")
+	}
+}
+
+func TestSwitcherNames(t *testing.T) {
+	cfg := config.Default()
+	cfg.Connections = map[string]config.Connection{"a": {URL: "postgres://x@127.0.0.1:1/a"}}
+	s := NewSwitcher(cfg, "cfg.toml", Target{Name: "a", URL: "postgres://x@127.0.0.1:1/a"})
+	if _, _, err := s.Connection(context.Background(), "nope"); err == nil || !strings.Contains(err.Error(), `no connection named "nope"`) {
+		t.Errorf("err = %v", err)
+	}
+	if _, _, err := s.Database(context.Background(), "other"); err == nil {
+		t.Error("a closed port must fail")
+	}
+	if s.Current().URL != "postgres://x@127.0.0.1:1/a" {
+		t.Error("a failed switch keeps the current target")
+	}
+	if err := withPasswordHint(&pgconn.PgError{Code: "28P01"}); !strings.Contains(err.Error(), "~/.pgpass") {
+		t.Errorf("hint missing: %v", err)
+	}
+}
+
+func TestDescribe(t *testing.T) {
+	for in, want := range map[string]string{
+		"postgres://me@db:6543/app?sslmode=verify-full": "me@db:6543/app",
+		"postgres://me@db/app":                          "me@db:5432/app",
+		"host=db dbname=app":                            "host=db dbname=app",
+	} {
+		if got := Describe(in); got != want {
+			t.Errorf("Describe(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

@@ -106,3 +106,27 @@ func TestWriteModeAndTransactions(t *testing.T) {
 		t.Errorf("back in read mode, want 25006, got %v", err)
 	}
 }
+
+func TestDatabases(t *testing.T) {
+	conn := connect(t)
+	dbs, err := conn.Databases(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := map[string]DatabaseInfo{}
+	for _, d := range dbs {
+		byName[d.Name] = d
+	}
+	if d := byName["template0"]; !d.Template || d.AllowConn || d.Size != "" {
+		t.Errorf("template0 = %+v: a template that refuses connections", d)
+	}
+	if d := byName["template1"]; !d.Template || !d.AllowConn {
+		t.Errorf("template1 = %+v: a template you may connect to", d)
+	}
+	if d := byName["postgres"]; d.Template || d.Size == "" || d.Owner == "" {
+		t.Errorf("postgres = %+v", d)
+	}
+	if dbs[len(dbs)-1].Name != "template1" {
+		t.Errorf("templates come last: %v", dbs)
+	}
+}
