@@ -1174,3 +1174,81 @@ func TestFormatStatement(t *testing.T) {
 		t.Errorf("message = %q", m.message)
 	}
 }
+
+func isQuit(cmd tea.Cmd) bool {
+	if cmd == nil {
+		return false
+	}
+	_, ok := cmd().(tea.QuitMsg)
+	return ok
+}
+
+func TestQuitClosesTabsLikeVim(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, fakeLib{})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, ctrl('t'), ctrl('t'))
+
+	m, cmd := ex(t, m, "q")
+	if len(m.tabs) != 2 || isQuit(cmd) {
+		t.Fatalf(":q closes the current tab: tabs=%d", len(m.tabs))
+	}
+
+	m = typeKeys(t, m, "iselect 1")
+	m, _ = update(t, m, esc)
+	m, _ = ex(t, m, "q")
+	if len(m.tabs) != 2 || m.closing == 0 {
+		t.Fatalf(":q on a tab with unsaved SQL asks: tabs=%d", len(m.tabs))
+	}
+	m, _ = update(t, m, char('n'))
+	m, _ = ex(t, m, "q!")
+	if len(m.tabs) != 1 {
+		t.Fatalf(":q! closes without asking: tabs=%d", len(m.tabs))
+	}
+
+	m = typeKeys(t, m, "iselect 2")
+	m, _ = update(t, m, esc)
+	if _, cmd := ex(t, m, "q"); !isQuit(cmd) {
+		t.Error(":q on the last tab quits, even with unsaved SQL: tabs are kept")
+	}
+
+	t.Run(":qa quits from any tab", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('t'))
+		if _, cmd := ex(t, m, "qa"); !isQuit(cmd) {
+			t.Error(":qa must quit")
+		}
+	})
+
+	t.Run("an open transaction blocks :q on the last tab and :qa", func(t *testing.T) {
+		m := m
+		m.tx = db.TxOpen
+		if _, cmd := ex(t, m, "q"); cmd != nil {
+			t.Error(":q must refuse")
+		}
+		if _, cmd := ex(t, m, "qa"); cmd != nil {
+			t.Error(":qa must refuse")
+		}
+		if _, cmd := ex(t, m, "qa!"); !isQuit(cmd) {
+			t.Error(":qa! quits anyway")
+		}
+	})
+}
+
+func TestWriteQuit(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	lib := fakeLib{}
+	m := New(&fakeDB{}, "x", workspace.Workspace{}, nil, lib)
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 80, Height: 30}, ctrl('t'))
+	m = typeKeys(t, m, "iselect 9")
+	m, _ = update(t, m, esc)
+	m, cmd := ex(t, m, "wq nine")
+	m, cmd = update(t, m, cmd())
+	if lib["nine"] != "select 9" || len(m.tabs) != 1 || cmd != nil {
+		t.Fatalf(":wq saves then closes the tab: lib=%v tabs=%d", lib, len(m.tabs))
+	}
+	m = typeKeys(t, m, "iselect 1")
+	m, _ = update(t, m, esc)
+	m, cmd = ex(t, m, "x one")
+	if _, cmd = update(t, m, cmd()); !isQuit(cmd) {
+		t.Error(":x on the last tab saves then quits")
+	}
+}

@@ -108,6 +108,7 @@ type querySavedMsg struct {
 	tab        int
 	name, slug string
 	sql        string
+	close      bool // :wq — close the tab once saved
 	err        error
 }
 
@@ -315,6 +316,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if t := m.tabByID(msg.tab); t != nil {
 			t.saved, t.savedSQL, t.name = msg.slug, msg.sql, msg.name
 			m.message = "Saved " + m.lib.File(msg.slug)
+			if msg.close && m.tab().id == msg.tab {
+				cmd = m.closeOrQuit(false)
+			}
 		}
 
 	case flashEndMsg:
@@ -426,7 +430,7 @@ func (m *Model) confirmClose(key string) tea.Cmd {
 // a name on the command line, suggesting the tab's own.
 func (m *Model) ctrlS() tea.Cmd {
 	if m.tab().saved != "" {
-		return m.saveQuery("", false)
+		return m.saveQuery("", false, false)
 	}
 	m.cmdActive = true
 	m.cmdline.SetValue("w " + m.tab().name)
@@ -437,7 +441,7 @@ func (m *Model) ctrlS() tea.Cmd {
 // saveQuery saves the current tab as a named query (:w [name], Ctrl+S).
 // With no name it reuses the tab's saved query, else the tab's own name.
 // Saving under a name that already belongs to another file needs force.
-func (m *Model) saveQuery(name string, force bool) tea.Cmd {
+func (m *Model) saveQuery(name string, force, closeAfter bool) tea.Cmd {
 	t := m.tab()
 	if m.lib == nil {
 		m.message = m.st.err.Render("Saved queries are not available.")
@@ -463,7 +467,7 @@ func (m *Model) saveQuery(name string, force bool) tea.Cmd {
 	}
 	lib, id, sql := m.lib, t.id, t.ed.Value()
 	return func() tea.Msg {
-		return querySavedMsg{tab: id, name: name, slug: slug, sql: sql, err: lib.Save(slug, sql)}
+		return querySavedMsg{tab: id, name: name, slug: slug, sql: sql, close: closeAfter, err: lib.Save(slug, sql)}
 	}
 }
 
@@ -504,9 +508,20 @@ func (m *Model) interrupt() tea.Cmd {
 
 // quit leaves pgterm unless a transaction is open; force discards it (the
 // server rolls back when the connection closes).
+// closeOrQuit is :q — vim's tab behaviour: close the current tab, and quit
+// pgterm when it is the last one. Quitting keeps every tab (they are saved),
+// so only closing a tab asks about unsaved SQL.
+func (m *Model) closeOrQuit(force bool) tea.Cmd {
+	if len(m.tabs) == 1 {
+		return m.quit(force)
+	}
+	m.closeTab(force)
+	return nil
+}
+
 func (m *Model) quit(force bool) tea.Cmd {
 	if m.tx != db.TxIdle && !force {
-		m.message = m.st.err.Render("Open transaction: :commit or :rollback first (:q! discards it).")
+		m.message = m.st.err.Render("Open transaction: :commit or :rollback first (:qa! quits anyway).")
 		return nil
 	}
 	return tea.Quit
@@ -545,10 +560,16 @@ func (m *Model) execute(line string) tea.Cmd {
 	switch name {
 	case "":
 		return nil
-	case "q", "quit", "qa", "qall", "wq", "x":
+	case "q", "quit":
+		return m.closeOrQuit(false)
+	case "q!", "quit!":
+		return m.closeOrQuit(true)
+	case "qa", "qall":
 		return m.quit(false)
-	case "q!", "quit!", "qa!", "qall!":
+	case "qa!", "qall!":
 		return m.quit(true)
+	case "wq", "x":
+		return m.saveQuery(arg, false, true)
 	case "rw", "ro":
 		return m.setAccess(name == "rw")
 	case "commit", "rollback":
@@ -567,7 +588,7 @@ func (m *Model) execute(line string) tea.Cmd {
 	case "tabc!", "tabclose!":
 		m.closeTab(true)
 	case "w", "w!":
-		return m.saveQuery(arg, name == "w!")
+		return m.saveQuery(arg, name == "w!", false)
 	case "fmt", "format":
 		m.format()
 	case "tabn", "tabnext":
