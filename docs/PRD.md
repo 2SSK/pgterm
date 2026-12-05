@@ -1,7 +1,8 @@
-# pgterm: Product Requirements Document (v0.1)
+# pgterm: Product Requirements Document
 
-> **Status:** Draft for approval · **Date:** 2026-11-25
+> **Status:** Draft for approval · **Date:** 2026-12-05
 > **Module:** `github.com/2SSK/pgterm` · **Binary:** `pgterm`
+> **Scope source:** [SCOPE.md](SCOPE.md) · **UI spec:** [pgterm-demo.html](pgterm-demo.html) (open in a browser)
 
 | Document | Answers |
 |---|---|
@@ -9,86 +10,85 @@
 | [TRD](TRD.md) | How it must behave technically |
 | [App Flow](APP_FLOW.md) | What happens, step by step |
 | [Design Brief](DESIGN_BRIEF.md) | How it looks and which keys do what |
-| [Backend Schema](BACKEND_SCHEMA.md) | Config, files, journal, catalog data |
+| [Backend Schema](BACKEND_SCHEMA.md) | Config files, saved queries, runbooks, logs, exports |
 | [Implementation Plan](IMPLEMENTATION_PLAN.md) | Build order |
 
 ## 1. Summary
 
-**pgterm is a quiet, vim-native PostgreSQL shell for DevOps and SRE work, so you never open a GUI to look at or fix data.**
+**pgterm is a quiet, vim-native PostgreSQL TUI where an SRE can look at data, fix it, and carry out a multi-step change safely, without psql scripts, bash wrappers or a GUI.**
 
-One screen: results above, a vim prompt below. Anything longer than a line, whether a query or a `jsonb` value, opens in your own `$EDITOR`.
+One screen: a SQL editor on top (~70%), output below (~30%). Everything else is a floating window. pgterm is interactive only; there is no scripting mode.
 
 ## 2. Problem
 
-- `psql` shows wide rows and JSON poorly and cannot edit a cell.
-- `pgcli` has a good prompt, but fixing JSON still means hand-writing `jsonb_set`.
-- GUI tools edit cells, but break the terminal workflow and need separate tunnel setup.
+- `psql` shows wide rows and JSON poorly, cannot edit a cell, and multi-step fixes end up as fragile scripts.
+- `pgcli` has a good prompt, but fixing a value still means hand-writing `UPDATE` / `jsonb_set` with no guard.
+- GUI tools edit cells and list sessions, but break the terminal workflow and need separate tunnel setup.
+- A data fix run by hand on production has no undo per step, no record, and no forced pause before commit.
 
 No user research is recorded beyond the author's own need. The beta must test it.
 
 ## 3. Principles
 
-1. **One screen.** Everything else is a temporary overlay.
-2. **Your editor, not ours.** `$VISUAL`, then `$EDITOR`. No built-in text editor beyond the prompt.
-3. **Vim by default.** There is no second keymap.
-4. **Read first.** Every session starts read-only; writing is a deliberate act.
-5. **Never guess a row.** If the target cannot be proven, editing is refused.
-6. **Say what happened.** Committed, not committed, or unknown.
+1. **One screen.** Editor and output; everything else floats and `Esc` closes it.
+2. **Vim by default.** There is no second keymap.
+3. **Read first.** Every session starts read-only; writing is a deliberate act; production asks for a typed name.
+4. **Show the SQL.** pgterm never writes data behind your back: cell edits and saved queries become visible SQL you run.
+5. **Never guess a row.** If pgterm cannot prove the row behind a cell, it refuses and says why.
+6. **Say what happened.** Committed, rolled back, or unknown; NULL is never shown as empty.
 
 ## 4. Users
 
-**Primary:** SRE or DevOps engineer with 5–30 databases, often behind bastions, who lives in a terminal and nvim.
-**Secondary:** backend engineer in an incident who needs a query result they can paste.
+**Primary:** SRE or DevOps engineer with 5–30 databases across local, staging and production, often behind bastions, who lives in a terminal and nvim.
+**Secondary:** backend engineer in an incident who needs to find and stop a blocking query, or paste a result.
 
 ## 5. User stories
 
-- I connect by name, including through a bastion, and land at a prompt.
-- I edit SQL at a vim prompt, or press `v` to write it in nvim and come back ready to run.
-- I move through result cells with `hjkl` and open a JSON value in full.
-- I press `e` on a `jsonb` cell, edit it in nvim, review a diff, and press `y`.
-- If someone changed the value meanwhile, theirs is not overwritten and my text is kept.
-- I open saved queries from a picker and edit the files in nvim.
-- I yank a row or the whole result as Markdown.
-- I run the same SQL from a script with `pgterm run`.
-- I always see which database I am on and whether I can write.
+- I pick a connection from a grouped, searchable list, including one behind a bastion, and see which layer failed if it does not connect.
+- I keep several databases open as tabs and always see which one I am on, whether I can write, and how long my transaction has been open.
+- I write multi-line SQL with vim keys and run it; results appear below, NULL distinct from empty.
+- I press `e` on a cell and get a guarded `UPDATE` in the editor that I can read, change and run.
+- I open a saved query by searching its name or SQL and it runs.
+- I see live sessions, cancel a runaway query, or kill a stuck session after confirming.
+- I export a result as Markdown, CSV, XLSX or JSON, to a file or the clipboard.
+- I run a multi-step change from a runbook file, undo the last step, and commit only after a typed confirmation, with a log.
 
 ## 6. Features
 
-| # | Feature | Done when |
-|---|---|---|
-| F1 | Connections | Named YAML connections, direct or via system `ssh`; switch from a picker |
-| F2 | Vim prompt | Insert and normal modes, history, multiline, documented motions |
-| F3 | Query in editor | `v` or `\e` opens the buffer; saving returns it to the prompt; **it does not auto-run** |
-| F4 | Result grid | Cell cursor, search, expanded view, NULL distinct from empty, truncation always stated |
-| F5 | JSON view | Full `json`/`jsonb` value, pretty-printed, exact numbers |
-| F6 | **JSONB edit** | `e` → editor → diff → `y`; provable rows only; conflict-safe; prior value recoverable |
-| F7 | Read/write mode | Starts read-only; `:rw` unlocks connections that allow it |
-| F8 | Saved queries | Nested `.sql` directory, picker, open in editor |
-| F9 | Inspect | `\l`, `\dn`, `\dt`, `\d name`, `\x` |
-| F10 | Completion | `Tab` completes keywords, tables, and columns by prefix |
-| F11 | Copy and export | `y`/`Y` yank Markdown; `:w file.{md,csv,json}` |
-| F12 | Non-interactive | `pgterm run` with stable output and exit codes |
+| # | Feature | Key | Done when |
+|---|---|---|---|
+| F1 | Editor + output layout | `Ctrl+j`/`Ctrl+k`, `f`, `gt`/`gT` | Panes switch; output toggles full size; one tab per open connection |
+| F2 | Vim editor | `i`/`Esc`, `Enter` (normal), `Ctrl+Enter` | Multiline SQL, line numbers, history, long SQL in `$EDITOR`. The statement under the cursor is highlighted (bold, different background) and is what runs; a visual selection runs instead when present |
+| F3 | Result grid | `hjkl`, `gg`/`G` | NULL is a dim word, empty string is blank, truncation is stated |
+| F4 | Connections window | `Space c` | Groups, search by name/group/host, add/edit/delete form, SSH, sslmode, timeout, access, prod; connect status by layer |
+| F5 | Read/write mode | `:rw`, `:ro` | Read-only by default; `access: write` required; prod needs the typed connection name |
+| F6 | Transactions | `:commit`, `:rollback` | Header shows `TRANSACTION mm:ss` or `FAILED TRANSACTION`; prod commit asks for typed `commit` (D1) |
+| F7 | Saved queries | `Space o`, `Space s` | Search name or SQL; `Enter` pastes and runs (D6); save with a name, overwrite asks |
+| F8 | Live queries | `Space p` | `pg_stat_activity` list with ticking age; `c` cancel, `K` kill with confirmation; own session refused |
+| F9 | Export | `x` in output | md, csv, xlsx, json to a `0600` file; md/csv/json to clipboard (D7) |
+| F10 | Cell edit | `e` in output | Guarded `UPDATE` in the editor; `jsonb` key path → `jsonb_set`; refused with a reason when the row cannot be proven |
+| F11 | Help | `?` | Lists every bound key; a test checks it |
+| F12 | Runbook | `Space r` | `.sql` file with markers; one transaction, savepoint per step; `n`/`u`/`A`/`C`; logged (D2–D4) |
 
-### JSONB editing boundary
+**Removed:** `pgterm run` and all non-interactive output. Work across many databases is done interactively, in tabs.
 
-| v0.1 | Later |
+### Cell edit boundary
+
+| First version | Later |
 |---|---|
-| One cell, whole value | Path-level or bulk edits |
-| Single-table query including the full primary key | Joins, CTEs, views, partitions, inheritance |
-| Column type exactly `jsonb`, up to 1 MiB | `json`, arrays, domains (`json` is viewable) |
-| SQL NULL → JSON; JSON `null` | Setting SQL NULL |
-| Conflict refusal, text kept | Merge |
-| Journal for manual recovery | `:undo` |
-
-For anything outside this boundary, write the `UPDATE` yourself on a write-enabled session.
+| One cell of a single-table result that includes the full primary key | Joins, CTEs, views, bulk edits |
+| Plain columns; `jsonb` by one key path or whole value | `json`, arrays, domains |
+| UPDATE text in the editor with a guard line; the user runs and commits | Automatic apply |
+| Primary key columns are not editable | – |
 
 ## 7. Non-goals
 
-- Embedding vim or psql; general cell editing; a schema designer.
-- Charts, dashboards, plugins, mouse support, themes.
-- Context-aware SQL completion in v0.1.
-- `COPY FROM STDIN` / `TO STDOUT`, `\copy`, query parameters, `\watch`.
+- Any non-interactive or scripting mode, exit-code contract, or stdout output.
+- Embedding vim or psql; a schema designer; charts, dashboards, plugins, mouse support, themes.
+- Context-aware SQL completion.
+- `COPY` / `\copy` from the editor (runbook `-- load:` is D4), query parameters, `\watch`.
 - A tunnel daemon or local forwarded port.
+- Storing passwords in config files.
 - Databases other than PostgreSQL.
 
 ## 8. Success criteria
@@ -96,43 +96,56 @@ For anything outside this boundary, write the `UPDATE` yourself on a write-enabl
 | Measure | Target |
 |---|---|
 | Start to first frame, before connecting | < 150 ms |
-| 100 saved queries listed | < 300 ms |
-| Rows or columns changed other than the one previewed (excluding server triggers/cascades) | 0 |
-| Concurrent changes to the edited value overwritten | 0 |
-| Beta users doing a week of normal SQL work without opening a GUI | 3 of 5 |
+| 100 saved queries listed and searchable | < 300 ms |
+| Cell-edit UPDATEs that change a row other than the one shown | 0 |
+| Concurrent changes overwritten by a cell-edit UPDATE | 0 (guard line) |
+| Runbook commits without typed confirmation | 0 |
+| Beta users doing a week of normal SQL and data-fix work without a GUI or psql script | 3 of 5 |
 
 These are targets, not measurements.
 
 ## 9. Acceptance
 
-- `VISUAL=nvim` and `EDITOR=nvim` work, as does an editor command with arguments such as `code --wait`.
-- A failed editor exit leaves the prompt or cell unchanged.
-- A write on a read-mode session fails unless the SQL itself overrides read-only.
-- Two self-join cases ([TRD §6](TRD.md#6-jsonb-editing)) are refused for editing.
-- No transaction or lock is held by an edit while the editor or diff is open.
-- Losing the connection during commit reports neither success nor failure.
+- A write on a read-mode session fails, unless the SQL itself overrides read-only (guardrail, not security).
+- `:rw` on a `prod: true` connection only succeeds after typing the connection name.
+- The header always shows connection, mode, and transaction state; the timer ticks while a transaction is open.
+- `:q` with an open transaction in any tab asks first.
+- Cell edit refuses the self-join and materialized-CTE traps ([TRD §7](TRD.md#7-cell-edit)).
+- An `UPDATE 0` from a guarded edit is reported as "changed or gone", never as success.
+- Runbook `u` undoes only the last step; `A` leaves nothing saved; `C` needs typed `commit`.
+- Killing pgterm's own session is refused.
 - `NO_COLOR` loses no information.
 
 ## 10. Risks
 
 | Risk | Response |
 |---|---|
-| Wrong row updated | Prove identity or refuse; adversarial tests before the UI is reachable |
-| Too many refusals | State the reason; use beta reports to choose what comes next |
-| Read mode mistaken for security | It is a guardrail. Use a read-only database role for real protection |
-| Sensitive data on disk | Private modes, documented leak paths, and cleanup |
+| Open transactions hold locks and block vacuum while the user thinks (F6, F12) | Ticking timer in the header; D1 decides how often a transaction is open at all |
+| Runbook holds row locks for the whole run on production | Timer on the runbook screen and the commit dialog; docs tell authors to keep steps short |
+| `VACUUM`, `CREATE INDEX CONCURRENTLY` cannot run inside a transaction | TRD Q1; must be answered before layer 2 |
+| COMMIT typed into the editor bypasses the prod commit confirmation | Guardrail only; TRD Q2 |
+| Wrong row from a cell edit | Prove the row or refuse; guard line; adversarial tests before `e` is bound |
+| Typed `commit` becomes muscle memory | Production write mode is also unlocked by typing the connection name |
+| Read mode mistaken for security | It is a guardrail. Use a read-only role for real protection |
+| XLSX changes numbers or cuts long text | D7; refuse rather than truncate |
+| OSC 52 clipboard silently fails (tmux, size limits) | Say "sent", never "copied"; file export always works |
+| Sensitive data on disk (exports, runbook logs, history) | `0600` files, `0700` dirs, no SQL values in logs |
 | Scope growth | Section 7 |
 
-## 11. Decisions in this draft
+## 11. Decisions
 
-| Decision | Reason |
-|---|---|
-| Name is `pgterm` | Chosen by the owner |
-| Licensed under Apache-2.0 | Chosen by the owner |
-| Interactive shell replaces the report browser | Owner's stated purpose |
-| Persistent session | `BEGIN`, `SET`, and temp tables must work as in pgcli |
-| Writes allowed after `:rw` | A DevOps shell that cannot write sends users back to another tool |
-| `y` after a diff; typed name only for `:rw` on `prod: true` | One strong gate, then low friction |
-| Journal keeps old and new values | It is the only recovery source |
-| Removed: auto-saved reports, `open-last`, `check`, browser opener, TUI file deletion | Not needed for this purpose; `:w` and `pgterm run` cover output |
-| PostgreSQL 15–19 | Community-supported majors on this date |
+| # | Question | Status |
+|---|---|---|
+| D1 | Every query in a transaction: reads too, or only from the first write? | **OPEN** · Recommendation: the transaction follows the mode. READ runs autocommit (the server refuses writes anyway, so there is nothing to commit and no lock is held); WRITE opens a transaction at the first statement. No SQL classification needed |
+| D2 | Runbook: steps only from the file, or extra steps typed mid-runbook? | **OPEN** · Recommendation: file only; the log then matches a reviewable file |
+| D3 | Runbook: can a check step block commit (`-- expect: 0 rows`)? | **OPEN** · Recommendation: not in the first runbook version; the commit dialog lists every step's command tag. Add once real runbooks show which checks recur |
+| D4 | Runbook CSV loading (`-- load:` via pgconn `CopyFrom`) in the first version? | **OPEN** · Recommendation: a separate sub-layer after the core runbook works; the demo's example depends on it, so decide before layer 8 |
+| D5 | Passwords: env var / `~/.pgpass` only, or also typed in the TUI and kept in memory? | **OPEN** · Recommendation: env var and pgpass only (the demo form has only `password_env`) |
+| D6 | Saved queries auto-run: always, or only reads? | **OPEN** · Recommendation: auto-run in READ mode (the server enforces read-only); in WRITE mode paste and ask, regardless of what the SQL looks like |
+| D7 | XLSX library and number cells | **OPEN** · Recommendation: `excelize/v2` stream writer; numeric cells only when the value round-trips exactly, else text |
+| – | Remove `pgterm run` | Decided |
+| – | Step-by-step feature is named Runbook | Decided |
+| – | Two config files: `config.yaml`, `connections.yaml` | Decided |
+| – | Name `pgterm`, Apache-2.0, PostgreSQL 15–19 | Decided earlier |
+
+Where another document must assume an answer to stay coherent, it says so and cites the decision ID.

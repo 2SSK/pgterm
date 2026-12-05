@@ -1,0 +1,450 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>pgterm · interactive TUI demo</title>
+<style>
+:root{--bg:#1a1b26;--bg2:#16161e;--fg:#c0caf5;--dim:#565f89;--dim2:#3b4261;--blue:#7aa2f7;--cyan:#7dcfff;--grn:#9ece6a;--yel:#e0af68;--red:#f7768e;--mag:#bb9af7;--bar:#d5cea3;--barfg:#1a1b26}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:#0d0e14;color:var(--fg);font:14px/1.45 "JetBrains Mono",ui-monospace,Menlo,monospace}
+#wrap{display:flex;gap:16px;padding:16px;height:100%}
+#term{flex:1;background:var(--bg);border-radius:10px;padding:14px 20px 8px;display:flex;flex-direction:column;position:relative;min-width:0;box-shadow:0 10px 40px #000a}
+#side{width:300px;font:13px/1.5 system-ui,sans-serif;color:#a9b1d6;overflow:auto}
+#side h2{font-size:15px;margin:4px 0 8px;color:#fff}#side h3{font-size:13px;margin:16px 0 4px;color:var(--cyan)}
+#side kbd{background:#24283b;border:1px solid #3b4261;border-radius:4px;padding:0 5px;font:12px ui-monospace,monospace;color:#fff}
+#side li{margin:2px 0}#side ul{padding-left:16px;margin:4px 0}
+#side .warn{background:#2a2333;border-left:3px solid var(--yel);padding:6px 8px;margin:6px 0;border-radius:4px}
+#top{display:flex;align-items:baseline;gap:26px;white-space:nowrap}
+.tab{color:var(--dim)}.tab.on{color:var(--blue);text-decoration:underline;font-weight:700}
+#top .sp{flex:1}
+.badge{font-weight:700}.read{color:var(--dim)}.write{color:var(--yel)}.prodw{color:var(--red)}.txn{color:var(--yel)}.txnfail{color:var(--red)}
+#editor{flex:7;display:flex;min-height:0;margin-top:6px;position:relative}
+#gutter{color:var(--dim2);text-align:right;padding-right:12px;user-select:none;white-space:pre}
+#sql{flex:1;background:transparent;border:0;outline:0;resize:none;color:var(--fg);font:inherit;padding:0;caret-color:var(--fg)}
+#rb{flex:1;display:none;white-space:pre;overflow:auto}
+.pane-dim{opacity:.55}
+#status{display:flex;background:var(--bar);color:var(--barfg);padding:0 6px;margin:4px -6px 0}
+#status .sp{flex:1}
+#output{flex:3;min-height:0;overflow:auto;border-top:1px solid var(--dim2);margin-top:10px;padding-top:6px;white-space:pre}
+#output.full{position:absolute;inset:42px 20px 58px;background:var(--bg);z-index:5;border:1px solid var(--blue);padding:8px 12px;margin:0}
+#output.focus{border-top-color:var(--blue)}
+#msg{height:22px;color:var(--dim);white-space:nowrap;overflow:hidden;margin-top:4px}
+#msg.err{color:var(--red)}#msg.ok{color:var(--grn)}
+#cmd{display:none;background:transparent;border:0;outline:0;color:var(--fg);font:inherit;width:100%}
+.h{font-weight:700}.d{color:var(--dim)}.g{color:var(--grn)}.r{color:var(--red)}.y{color:var(--yel)}.c{color:var(--cyan)}.m{color:var(--mag)}.b{color:var(--blue)}
+.cur{background:var(--fg);color:var(--bg)}.sel{background:#283457}
+#float{display:none;position:absolute;left:8%;top:12%;width:84%;height:74%;background:var(--bg);border:1px solid var(--blue);z-index:10;padding:22px 18px 10px;flex-direction:column}
+#float .title{position:absolute;top:-10px;left:22px;background:var(--bg);padding:0 8px;color:var(--blue)}
+#fbody{flex:1;min-height:0;overflow:auto;white-space:pre}
+#fhint{color:var(--dim);border-top:1px solid var(--dim2);padding-top:6px;margin-top:6px;white-space:normal}
+.cols{display:flex;gap:18px;height:100%}.cols>div{overflow:auto;white-space:pre}
+.fin{background:#24283b;border:1px solid var(--dim2);color:var(--fg);font:inherit;padding:2px 6px;width:100%;outline:0}
+.fin:focus{border-color:var(--blue)}
+.frow{display:flex;gap:10px;align-items:center;margin:3px 0;white-space:normal}.frow label{width:150px;color:var(--dim);text-align:right}
+.sec{color:var(--cyan);margin:10px 0 2px;white-space:normal}
+</style>
+</head>
+<body>
+<div id="wrap">
+<div id="term">
+  <div id="top"></div>
+  <div id="editor"><div id="gutter"></div><textarea id="sql" spellcheck="false"></textarea><div id="rb"></div></div>
+  <div id="status"></div>
+  <div id="output"></div>
+  <div id="msg"></div><input id="cmd" autocomplete="off">
+  <div id="float"><div class="title" id="ftitle"></div><div id="fbody"></div><div id="fhint"></div></div>
+</div>
+<div id="side">
+  <h2>pgterm demo</h2>
+  <p>A clickable mockup, not the real thing. Click inside the terminal, then use the keys. Data is fake.</p>
+  <h3>Move around</h3>
+  <ul>
+   <li><kbd>i</kbd> insert · <kbd>Esc</kbd> normal</li>
+   <li><kbd>Enter</kbd> (normal) or <kbd>Ctrl</kbd>+<kbd>Enter</kbd> run</li>
+   <li><kbd>Ctrl</kbd>+<kbd>j</kbd>/<kbd>k</kbd> editor ↔ output</li>
+   <li><kbd>f</kbd> output full size (in output)</li>
+   <li><kbd>gt</kbd>/<kbd>gT</kbd> next/prev tab</li>
+  </ul>
+  <h3>Floating windows (normal mode)</h3>
+  <ul>
+   <li><kbd>Space</kbd> <kbd>c</kbd> connections &amp; groups</li>
+   <li><kbd>Space</kbd> <kbd>o</kbd> saved queries</li>
+   <li><kbd>Space</kbd> <kbd>s</kbd> save current query</li>
+   <li><kbd>Space</kbd> <kbd>p</kbd> live queries / kill</li>
+   <li><kbd>Space</kbd> <kbd>r</kbd> runbook</li>
+   <li><kbd>x</kbd> export (in output)</li>
+   <li><kbd>e</kbd> edit cell (in output)</li>
+   <li><kbd>?</kbd> all keys</li>
+  </ul>
+  <h3>Commands</h3>
+  <ul><li><kbd>:rw</kbd> <kbd>:ro</kbd> <kbd>:commit</kbd> <kbd>:rollback</kbd> <kbd>:q</kbd></li></ul>
+  <h3>Try this path</h3>
+  <ol style="padding-left:18px">
+   <li>Normal mode, <kbd>Enter</kbd>: runs the jobs query</li>
+   <li><kbd>Ctrl</kbd>+<kbd>j</kbd>, move to a <i>payload</i> cell, <kbd>e</kbd></li>
+   <li>Pick <i>retry</i>: an UPDATE lands in the editor</li>
+   <li><kbd>:rw</kbd>, edit the value, <kbd>Esc</kbd> <kbd>Enter</kbd>, then <kbd>:commit</kbd></li>
+  </ol>
+  <h3>Design questions shown here</h3>
+  <div class="warn"><b>Every query in a transaction.</b> The header timer shows the cost: an open transaction holds locks and blocks vacuum while you think. Decide: reads too, or only writes?</div>
+  <div class="warn"><b>Saved queries auto-run.</b> Fine for reads. For a saved UPDATE in write mode, the demo asks first.</div>
+  <div class="warn"><b>Edit cell</b> writes an UPDATE with a guard (<code>AND old value</code>) so a concurrent change isn't overwritten.</div>
+</div>
+</div>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const pad=(s,n)=>{s=String(s);return s.length>n?s.slice(0,n-1)+'…':s+' '.repeat(n-s.length)};
+const mmss=ms=>{const s=Math.floor(ms/1000);return String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')};
+
+let CONNS=[
+ {group:'local',name:'local-dev',host:'127.0.0.1',port:5432,database:'app',user:'postgres',access:'write',prod:false,sslmode:'prefer'},
+ {group:'local',name:'docker-lab',host:'127.0.0.1',port:55432,database:'lab',user:'postgres',access:'write',prod:false,sslmode:'prefer'},
+ {group:'staging',name:'staging-api',host:'10.0.4.12',port:5432,database:'api',user:'app',access:'read',prod:false,sslmode:'verify-full',password_env:'STAGING_PG_PASSWORD',ssh:{host:'bastion-s',user:'deploy',identity_file:'~/.ssh/id_ed25519'}},
+ {group:'staging',name:'staging-jobs',host:'10.0.4.12',port:5432,database:'jobs',user:'app',access:'write',prod:false,sslmode:'verify-full',password_env:'STAGING_PG_PASSWORD',ssh:{host:'bastion-s',user:'deploy'}},
+ {group:'prod',name:'prod-main',host:'db.internal',port:5432,database:'app',user:'ops',access:'write',prod:true,sslmode:'verify-full',password_env:'PROD_DB_PASSWORD',ssh:{host:'bastion-p'}},
+ {group:'prod',name:'prod-replica',host:'db-ro.internal',port:5432,database:'app',user:'ops_ro',access:'read',prod:true,sslmode:'verify-full',password_env:'PROD_RO_PASSWORD',ssh:{host:'bastion-p'}},
+];
+let SAVED=[
+ {path:'ops/activity/long_running.sql',sql:"select pid, now() - query_start as age, state, query\n  from pg_stat_activity\n where state <> 'idle'\n order by age desc;"},
+ {path:'ops/size/database_sizes.sql',sql:"select datname, pg_size_pretty(pg_database_size(datname)) as size\n  from pg_database\n order by pg_database_size(datname) desc;"},
+ {path:'ops/locks/blocking.sql',sql:"select blocked.pid, blocking.pid as blocked_by, blocked.query\n  from pg_stat_activity blocked\n  join pg_stat_activity blocking\n    on blocking.pid = any(pg_blocking_pids(blocked.pid));"},
+ {path:'app/jobs/failed_jobs.sql',sql:"select id, state, payload, updated_at\n  from jobs\n where state = 'failed'\n order by id\n limit 5;"},
+ {path:'app/jobs/reset_retry.sql',sql:"update jobs\n   set payload = jsonb_set(payload, '{retry}', '0')\n where state = 'failed';"},
+];
+const JOBS={kind:'rows',table:'public.jobs',pk:'id',cols:['id','state','payload','updated_at'],types:['int8','text','jsonb','timestamptz'],rows:[
+ ['41','failed','{"retry": 3, "url": "https://api.example.com/a", "headers": {"auth": "bearer"}}','2026-12-05 08:12:04+00'],
+ ['42','failed','{"retry": 9, "url": "https://api.example.com/b", "headers": {"auth": "none"}}','2026-12-05 08:12:09+00'],
+ ['43','done',null,'2026-12-05 08:13:40+00'],
+ ['44','queued','{"retry": 0, "url": "https://api.example.com/c"}','2026-12-05 08:14:02+00'],
+ ['45','failed','','2026-12-05 08:15:21+00']]};
+const DBS={kind:'rows',cols:['datname','size'],types:['name','text'],rows:[['app','4210 MB'],['postgres','7 MB'],['template1','7 MB'],['template0','7 MB']]};
+let ACT=[
+ {pid:31877,user:'app',db:'app',state:'active',start:Date.now()-754000,wait:'Lock',q:"update orders set status = 'shipped' where id = 1042"},
+ {pid:31902,user:'app',db:'app',state:'idle in transaction',start:Date.now()-312000,wait:'ClientRead',q:'begin; select * from orders where id = 1042 for update'},
+ {pid:32011,user:'report',db:'app',state:'active',start:Date.now()-95000,wait:'',q:'select customer_id, sum(total) from orders group by 1'},
+ {pid:32044,user:'ssk',db:'app',state:'active',start:Date.now()-1000,wait:'',q:'select pid, now() - query_start ... (pgterm)',you:true},
+];
+const RUNBOOK={name:'Backfill product codes',file:'runbooks/backfill-codes.sql',db:'app',steps:[
+ {name:'create stage table',sql:'create temp table stage (sku text primary key, code text);',tag:'CREATE TABLE'},
+ {name:'load codes.csv',sql:'-- load: codes.csv -> stage (csv, header)',tag:'COPY 48,210'},
+ {name:'apply update',sql:'update products p set code = s.code\n  from stage s\n where p.sku = s.sku and p.code is distinct from s.code;',tag:'UPDATE 47,902'},
+ {name:'check counts',sql:'select count(*) from stage;',tag:'1 row: 48210'},
+ {name:'check no nulls left',sql:'select sku from products where code is null;',tag:'0 rows'}]};
+
+const S={tabs:[],cur:0,focus:'editor',vim:'NORMAL',full:false,float:null,pend:'',msg:'',msgc:'',row:0,col:0,cmdOn:false};
+function newTab(c){return {conn:c,mode:'READ',txn:null,failed:false,sql:"select id, state, payload, updated_at\n  from jobs\n order by id\n limit 5;",result:null,state:'connecting',layers:[],rb:null}}
+const T=()=>S.tabs[S.cur];
+
+function say(t,c=''){S.msg=t;S.msgc=c;render()}
+function target(c){return `${c.user}@${c.host}${c.port&&c.port!=5432?':'+c.port:''}/${c.database}`}
+
+function connect(c){
+ let i=S.tabs.findIndex(t=>t.conn.name===c.name);
+ if(i>=0){S.cur=i;closeFloat();say('Switched to '+c.name);return}
+ const t=newTab(c);S.tabs.push(t);S.cur=S.tabs.length-1;closeFloat();
+ const L=[...(c.ssh?['ssh '+c.ssh.host]:[]),'tcp '+c.host+':'+(c.port||5432),...(c.sslmode!=='prefer'?['tls']:[]),'auth '+c.user,'session settings (read-only)'];
+ L.forEach((l,k)=>setTimeout(()=>{t.layers.push(l);if(k===L.length-1){t.state='ready';say('Connected to '+c.name+' · read-only session · :rw to allow writes','ok')}else render()},250*(k+1)));
+ render();
+}
+
+function run(sqlText){
+ const t=T();if(t.state!=='ready'){say('Still connecting: the query will wait.','err');return}
+ const s=(sqlText??t.sql).trim(),l=s.toLowerCase();
+ if(!s){say('Nothing to run.');return}
+ if(/^commit\b/.test(l))return commit();
+ if(/^rollback\b/.test(l))return rollback();
+ if(t.failed){t.result={kind:'err',code:'25P02',text:'current transaction is aborted, commands ignored until end of transaction block',hint:':rollback to start again'};say('Failed transaction: only :rollback works now.','err');return}
+ const write=/^(update|insert|delete|create|drop|alter|truncate)\b/.test(l);
+ if(!t.txn)t.txn={start:Date.now(),n:0};
+ t.txn.n++;
+ if(write&&t.mode==='READ'){t.failed=true;t.result={kind:'err',code:'25006',text:'cannot execute '+l.split(/\s/)[0].toUpperCase()+' in a read-only transaction',hint:'this session is READ · :rollback then :rw to allow writes'};say('Refused by the server: read-only session.','err');return}
+ if(/updatd|selec |frm /.test(l)){t.failed=true;t.result={kind:'err',code:'42703',text:'syntax or column error near "'+(l.match(/updatd|selec|frm/)||['?'])[0]+'"',hint:'the query stays in the editor; the transaction is now failed'};say('Error: transaction failed. :rollback to continue.','err');return}
+ if(write){const n=l.includes('where id =')?1:(l.includes("state = 'failed'")?3:1);t.result={kind:'tag',text:l.split(/\s/)[0].toUpperCase()+' '+n,ms:4};say(`${l.split(/\s/)[0].toUpperCase()} ${n} · inside the transaction · :commit to save, :rollback to undo`,'ok');return}
+ if(l.includes('pg_database'))t.result={...DBS,ms:9};
+ else if(l.includes('pg_stat_activity'))t.result={kind:'rows',cols:['pid','age','state','query'],types:['int4','interval','text','text'],rows:ACT.map(a=>[String(a.pid),mmss(Date.now()-a.start),a.state,a.q]),ms:14};
+ else if(l.includes('jobs'))t.result={...JOBS,ms:12};
+ else if(/^select\s+1/.test(l))t.result={kind:'rows',cols:['?column?'],types:['int4'],rows:[['1']],ms:1};
+ else if(/^select/.test(l)){t.result={kind:'err',code:'42P01',text:'relation does not exist',hint:'only jobs, pg_database and pg_stat_activity exist in this demo'};say('Error 42P01.','err');return}
+ else t.result={kind:'tag',text:'OK',ms:1};
+ S.row=0;S.col=0;say(`${t.result.rows?t.result.rows.length+' rows':'done'} · ${t.result.ms} ms`);
+}
+function commit(){const t=T();if(!t.txn){say('No open transaction.');return}if(t.failed){say('Failed transaction: COMMIT would roll back. Use :rollback.','err');return}
+ if(t.conn.prod&&t.mode!=='READ'){openFloat('confirm',{title:'commit on '+t.conn.name,text:`Commit ${t.txn.n} statement(s) on <span class="r h">${t.conn.name}</span>?`,typed:'commit',ok:()=>{t.txn=null;say('Committed.','ok')}});return}
+ t.txn=null;say('Committed.','ok')}
+function rollback(){const t=T();if(!t.txn){say('No open transaction.');return}t.txn=null;t.failed=false;say('Rolled back. Nothing was saved.','ok')}
+
+/* ---------- render ---------- */
+function render(){
+ const t=T();
+ $('top').innerHTML=S.tabs.map((x,i)=>`<span class="tab ${i===S.cur?'on':''}">${i+1}:${esc(x.conn.name)}</span>`).join('')+'<span class="sp"></span>'+(t?hdr(t):'');
+ const rb=t&&t.rb;
+ $('sql').style.display=rb?'none':'block';$('gutter').style.display=rb?'none':'block';$('rb').style.display=rb?'block':'none';
+ if(t&&!rb){if($('sql').value!==t.sql)$('sql').value=t.sql;$('gutter').textContent=t.sql.split('\n').map((_,i)=>i+1).join('\n')}
+ if(rb)$('rb').innerHTML=renderRB(t);
+ $('editor').className=S.focus==='editor'?'':'pane-dim';
+ $('status').innerHTML=t?`<span>${rb?esc(RUNBOOK.file):'scratch.sql'} · ${S.focus==='editor'?S.vim:'OUTPUT'}</span><span class="sp"></span><span>${esc(target(t.conn))}${t.conn.ssh?' via '+esc(t.conn.ssh.host):''}</span>&nbsp;&nbsp;<span>${S.cur+1}/${S.tabs.length}</span>`:'';
+ const o=$('output');o.className=(S.full?'full ':'')+(S.focus==='output'?'focus':'');o.innerHTML=t?renderOut(t):'';
+ const m=$('msg');m.className=S.msgc;m.style.display=S.cmdOn?'none':'block';
+ m.innerHTML=esc(S.msg)||'<span class="d">'+(S.focus==='output'?'hjkl move · e edit cell · x export · f full size · ctrl+k editor':'i insert · enter run · space c/o/s/p/r windows · ? keys')+(t&&t.txn?' · txn open: :commit :rollback':'')+'</span>';
+ if(S.float)renderFloat();
+}
+function hdr(t){
+ const m=t.mode==='READ'?'<span class="badge read">READ</span>':(t.conn.prod?'<span class="badge prodw">PROD WRITE</span>':'<span class="badge write">WRITE</span>');
+ const x=t.failed?' · <span class="txnfail">FAILED TRANSACTION</span>':(t.txn?` · <span class="txn">TRANSACTION ${mmss(Date.now()-t.txn.start)}</span>`:'');
+ return `<span class="${t.conn.prod?'r':''}">${t.conn.prod?'PROD · ':''}</span>${m}${x}`;
+}
+function renderOut(t){
+ if(t.state==='connecting')return '<span class="d">connecting to '+esc(t.conn.name)+'…</span>\n\n'+t.layers.map(l=>'  <span class="g">✓</span> '+esc(l)).join('\n')+'\n  <span class="d">·</span> …';
+ const r=t.result;if(!r)return '<span class="d">connected · '+esc(t.conn.name)+' · '+t.mode.toLowerCase()+' session\n\nwrite a query above and press Enter in normal mode</span>';
+ if(r.kind==='err')return `<span class="r h">ERROR ${r.code}</span>  ${esc(r.text)}\n<span class="d">${esc(r.hint||'')}</span>`;
+ if(r.kind==='tag')return `<span class="g">${esc(r.text)}</span> <span class="d">· ${r.ms} ms</span>`;
+ const W=r.cols.map((c,i)=>Math.min(36,Math.max(c.length,...r.rows.map(x=>x[i]===null?4:x[i].length))));
+ let s=' '+r.cols.map((c,i)=>'<span class="h">'+esc(pad(c,W[i]))+'</span>').join('  ')+'\n';
+ r.rows.forEach((row,ri)=>{s+=' '+row.map((v,ci)=>{const txt=v===null?pad('NULL',W[ci]):pad(v,W[ci]);const on=S.focus==='output'&&ri===S.row&&ci===S.col;return `<span class="${on?'cur':''} ${v===null?'d':''}">${esc(txt)}</span>`}).join('  ')+'\n'});
+ return s+`\n<span class="d">${r.rows.length} rows · ${r.ms} ms${S.focus==='output'?' · row '+(S.row+1)+' col '+(S.col+1)+' · '+r.cols[S.col]+' ('+r.types[S.col]+')':''}</span>`;
+}
+function renderRB(t){
+ const rb=t.rb;let s=`<span class="h">${esc(RUNBOOK.name)}</span>  <span class="d">${esc(RUNBOOK.file)} · database: ${RUNBOOK.db}</span>\n\n`;
+ RUNBOOK.steps.forEach((st,i)=>{const done=i<rb.done,next=i===rb.done;s+=`${next?'<span class="sel">':''} ${done?'<span class="g">✓</span>':(next?'▶':' ')} ${i+1}  ${esc(pad(st.name,24))} <span class="d">${done?esc(st.tag):''}</span>${next?'</span>':''}\n`});
+ const st=RUNBOOK.steps[Math.min(rb.done,RUNBOOK.steps.length-1)];
+ s+=`\n<span class="d">${rb.done<RUNBOOK.steps.length?'next step SQL:':'all steps done · C to commit'}</span>\n${rb.done<RUNBOOK.steps.length?'<span class="c">'+esc(st.sql)+'</span>':''}\n\n<span class="d">n next · u undo last step · A abort all · C commit · q leave</span>`;
+ return s;
+}
+
+/* ---------- floats ---------- */
+let F={};
+function openFloat(kind,opts={}){S.float=kind;F={kind,i:0,q:'',...opts};$('float').style.display='flex';renderFloat();setTimeout(()=>{const x=$('fbody').querySelector('input');if(x&&(kind!=='conn'))x.focus()},0)}
+function closeFloat(){S.float=null;F={};$('float').style.display='none';render()}
+function connList(){const q=F.q.toLowerCase();return CONNS.filter(c=>!q||c.name.includes(q)||c.group.includes(q)||c.host.includes(q))}
+function renderFloat(){
+ const B=$('fbody'),k=S.float;let title='',body='',hint='';
+ if(k==='conn'){
+  title='connections';const L=connList();F.i=Math.min(F.i,Math.max(0,L.length-1));
+  let left=`<input class="fin" id="fq" placeholder="/ search by name, group or host" value="${esc(F.q)}">\n\n`;let g='';
+  L.forEach((c,i)=>{if(c.group!==g){g=c.group;left+=`<span class="c">▾ ${g}</span>\n`}left+=`${i===F.i?'<span class="sel">':''}   ${pad(c.name,16)} <span class="d">${c.ssh?'ssh':'direct'}</span> ${c.prod?'<span class="r">PROD</span>':''}${i===F.i?'</span>':''}\n`});
+  const c=L[F.i];let right=c?`<span class="h">${esc(c.name)}</span>  <span class="d">group: ${c.group}</span>\n\n`+yaml(c)+`\n\n<span class="d">stored in ~/.config/pgterm/connections.yaml\nsettings live in ~/.config/pgterm/config.yaml</span>`:'<span class="d">no match</span>';
+  body=`<div class="cols"><div style="width:42%">${left}</div><div style="flex:1;border-left:1px solid var(--dim2);padding-left:16px">${right}</div></div>`;
+  hint='j/k move · / search · enter connect · a add · e edit · d delete · esc close';
+ } else if(k==='form'){
+  title=F.edit?'edit connection':'new connection';const c=F.c;
+  const fld=(key,label,val,ph='')=>`<div class="frow"><label>${label}</label><input class="fin" data-k="${key}" value="${esc(val??'')}" placeholder="${ph}"></div>`;
+  body=`<div class="sec">connection</div>`+fld('group','group','' +c.group,'local | staging | prod | any new name')+fld('name','name *',c.name)+fld('host','host *',c.host)+fld('port','port',c.port,'5432')+fld('database','database *',c.database)+fld('user','user *',c.user)+fld('password_env','password env var',c.password_env,'never the password itself')
+  +`<div class="sec">safety</div>`+fld('access','access',c.access,'read | write')+fld('prod','production',c.prod?'true':'false','true | false')
+  +`<div class="sec">ssh tunnel (optional)</div>`+fld('ssh.host','bastion host',c.ssh?.host,'alias from ~/.ssh/config works')+fld('ssh.user','ssh user',c.ssh?.user)+fld('ssh.identity_file','identity file',c.ssh?.identity_file,'~/.ssh/id_ed25519')
+  +`<div class="sec">advanced</div>`+fld('sslmode','sslmode',c.sslmode,'prefer | require | verify-full')+fld('connect_timeout','connect timeout',c.connect_timeout||'10s')+(F.err?`\n<span class="r">${esc(F.err)}</span>`:'');
+  hint='tab next field · ctrl+s save to connections.yaml · esc cancel';
+ } else if(k==='saved'){
+  title='saved queries';const q=F.q.toLowerCase();const L=SAVED.filter(s=>!q||s.path.includes(q)||s.sql.toLowerCase().includes(q));F.L=L;F.i=Math.min(F.i,Math.max(0,L.length-1));
+  let left=`<input class="fin" id="fq" placeholder="search name or SQL" value="${esc(F.q)}">\n\n`+L.map((s,i)=>`${i===F.i?'<span class="sel">':''} ${esc(pad(s.path.split('/').slice(0,-1).join(' / ')+' / '+s.path.split('/').pop(),44))}${i===F.i?'</span>':''}`).join('\n');
+  body=`<div class="cols"><div style="width:48%">${left}</div><div style="flex:1;border-left:1px solid var(--dim2);padding-left:16px"><span class="d">~/.config/pgterm/queries/${esc(L[F.i]?.path||'')}</span>\n\n<span class="c">${esc(L[F.i]?.sql||'')}</span></div></div>`;
+  hint='type to search · ctrl+j/k or ↑/↓ move · enter paste into editor and run · esc close';
+ } else if(k==='saveas'){
+  title='save query';body=`<span class="d">~/.config/pgterm/queries/</span>\n<input class="fin" id="fq" placeholder="folder/name.sql" value="${esc(F.q)}">\n\n<span class="c">${esc(T().sql)}</span>`+(F.exists?`\n\n<span class="y">${esc(F.q)} exists. Enter again to overwrite.</span>`:'');hint='enter save · esc cancel';
+ } else if(k==='act'){
+  title='live queries · '+T().conn.name;F.i=Math.min(F.i,Math.max(0,ACT.length-1));
+  body=' <span class="h">'+pad('pid',7)+pad('user',8)+pad('state',21)+pad('age',8)+pad('wait',11)+'query</span>\n'+ACT.map((a,i)=>`${i===F.i?'<span class="sel">':''} ${pad(a.pid,7)}${pad(a.user,8)}${pad(a.state,21)}<span class="${Date.now()-a.start>300000?'r':''}">${pad(mmss(Date.now()-a.start),8)}</span>${pad(a.wait,11)}${esc(pad(a.q,46))}${a.you?' <span class="d">(you)</span>':''}${i===F.i?'</span>':''}`).join('\n')+(F.note?`\n\n${F.note}`:'');
+  hint='j/k move · c cancel query (pg_cancel_backend) · K kill session (pg_terminate_backend) · r refresh · esc close';
+ } else if(k==='export'){
+  title='export result';const fm=['md','csv','xlsx','json'];F.i=Math.min(F.i,3);
+  const left=fm.map((f,i)=>`${i===F.i?'<span class="sel">':''} ${pad(f,8)}${i===F.i?'</span>':''}`).join('\n');
+  body=`<div class="cols"><div style="width:16%">${left}</div><div style="flex:1;border-left:1px solid var(--dim2);padding-left:16px">${esc(exportText(fm[F.i]))}</div></div>`;
+  hint='j/k format · enter save to ~/pgterm/exports/ · y copy to clipboard · esc close';
+ } else if(k==='pick'){
+  title=`edit ${F.col} · ${F.pkc} = ${F.pk}`;
+  body=`<span class="d">pick the key to change; an UPDATE with the current value goes to the editor</span>\n\n`+F.paths.map((p,i)=>`${i===F.i?'<span class="sel">':''} ${pad(p.label,28)} <span class="c">${esc(p.cur)}</span>${i===F.i?'</span>':''}`).join('\n');
+  hint='j/k move · enter put UPDATE in editor · esc cancel';
+ } else if(k==='confirm'){
+  title=F.title;body=`${F.text}\n\n`+(F.typed?`Type <span class="h">${F.typed}</span> to continue: <input class="fin" id="fq" style="width:240px">`:'<span class="d">y yes · n no</span>');hint=F.typed?'enter confirm · esc cancel':'y / n';
+ } else if(k==='rbpick'){
+  title='runbooks';body=`<span class="sel"> ${RUNBOOK.file}  ·  ${RUNBOOK.name}  ·  ${RUNBOOK.steps.length} steps  ·  database: ${RUNBOOK.db} </span>\n\n<span class="d">A runbook is a .sql file with -- step: markers.\nOn start: checks the database, needs write mode, opens ONE transaction,\nand puts a SAVEPOINT before each step so u can undo just the last one.</span>`;hint='enter start · esc close';
+ } else if(k==='help'){
+  title='keys';body=`<div class="cols"><div>${esc(HELP[0])}</div><div>${esc(HELP[1])}</div><div>${esc(HELP[2])}</div></div>`;hint='esc close';
+ }
+ $('ftitle').textContent=title;
+ const keep=document.activeElement&&B.contains(document.activeElement)?document.activeElement.dataset.k||document.activeElement.id:null,pos=document.activeElement?.selectionStart;
+ if(k!=='form'||!B.querySelector('input'))B.innerHTML=body;else if(F.err!==F.shownErr){B.innerHTML=body}
+ F.shownErr=F.err;$('fhint').textContent=hint;
+ if(keep){const el=keep==='fq'?$('fq'):B.querySelector(`[data-k="${keep}"]`);if(el&&document.activeElement!==el){el.focus();try{el.setSelectionRange(pos,pos)}catch(e){}}}
+ const fq=$('fq');if(fq)fq.oninput=()=>{F.q=fq.value;F.i=0;F.exists=false;renderFloat()};
+}
+const HELP=[
+`EDITOR · normal
+  i a o      insert
+  enter      run query
+  ctrl+j     go to output
+  space c    connections
+  space o    saved queries
+  space s    save this query
+  space p    live queries
+  space r    runbook
+  gt gT      next / prev tab
+  ?          this help
+
+EDITOR · insert
+  esc        normal
+  ctrl+enter run`,
+`OUTPUT
+  h j k l    move cell
+  gg G       first / last row
+  f          full size on/off
+  e          edit this cell
+  x          export md csv xlsx json
+  ctrl+k     back to editor
+
+LIVE QUERIES
+  c          cancel query
+  K          kill session`,
+`COMMANDS
+  :rw        allow writes
+  :ro        read only
+  :commit    save transaction
+  :rollback  undo transaction
+  :q         quit
+
+RUNBOOK
+  n          next step
+  u          undo last step
+  A          abort all
+  C          commit`];
+function yaml(c){let s=`- name: ${c.name}\n  host: ${c.host}\n  port: ${c.port||5432}\n  database: ${c.database}\n  user: ${c.user}\n`;if(c.password_env)s+=`  password_env: ${c.password_env}\n`;s+=`  access: ${c.access}\n  prod: ${!!c.prod}\n  sslmode: ${c.sslmode}\n`;if(c.ssh&&c.ssh.host){s+=`  ssh:\n    host: ${c.ssh.host}\n`;if(c.ssh.user)s+=`    user: ${c.ssh.user}\n`;if(c.ssh.identity_file)s+=`    identity_file: ${c.ssh.identity_file}\n`}return esc(s)}
+function exportText(f){
+ const r=T().result;if(!r||r.kind!=='rows')return 'Run a query that returns rows first.';
+ if(f==='md')return '| '+r.cols.join(' | ')+' |\n| '+r.cols.map(()=>'---').join(' | ')+' |\n'+r.rows.map(x=>'| '+x.map(v=>v===null?'_NULL_':v.replace(/\|/g,'\\|')).join(' | ')+' |').join('\n');
+ if(f==='csv')return r.cols.join(',')+'\n'+r.rows.map(x=>x.map(v=>v===null?'':(/[",\n]/.test(v)||v===''?'"'+v.replace(/"/g,'""')+'"':v)).join(',')).join('\n');
+ if(f==='json')return JSON.stringify(r.rows.map(x=>Object.fromEntries(x.map((v,i)=>[r.cols[i],r.types[i]==='jsonb'&&v?JSON.parse(v):v]))),null,2);
+ return `binary workbook (.xlsx)\n\n  sheet "result" · ${r.rows.length} rows × ${r.cols.length} columns\n  header row bold, frozen\n  NULL → empty cell · '' → empty text cell\n  numbers kept as text unless exact\n  jsonb → text`;
+}
+
+/* edit cell */
+function editCell(){
+ const t=T(),r=t.result;if(!r||r.kind!=='rows'){say('Nothing to edit.');return}
+ if(!r.pk){say("Can't edit: this result has no table and primary key behind it.",'err');return}
+ const col=r.cols[S.col],pkc=r.pk,pk=r.rows[S.row][r.cols.indexOf(pkc)],v=r.rows[S.row][S.col];
+ if(col===pkc){say("Can't edit the primary key here.",'err');return}
+ if(r.types[S.col]==='jsonb'&&v){
+  const o=JSON.parse(v),paths=[];(function walk(x,p){for(const k in x){const np=[...p,k];if(x[k]&&typeof x[k]==='object')walk(x[k],np);else paths.push({path:np,label:np.join(' → '),cur:JSON.stringify(x[k])})}})(o,[]);
+  paths.push({path:null,label:'(whole value)',cur:v.length>30?v.slice(0,29)+'…':v});
+  openFloat('pick',{col,pkc,pk,paths,table:r.table,full:v});return}
+ putUpdate(r.table,col,pkc,pk,`${col} = ${v===null?'NULL':"'"+v.replace(/'/g,"''")+"'"}`,v===null?`${col} IS NULL`:`${col} = '${v.replace(/'/g,"''")}'`);
+}
+function putUpdate(table,col,pkc,pk,set,guard){
+ const t=T();t.sql=`-- edit ${table}.${col} where ${pkc} = ${pk}\n-- change the value, then Esc + Enter. The last line stops it if someone changed it meanwhile.\nupdate ${table}\n   set ${set}\n where ${pkc} = ${pk}\n   and ${guard};`;
+ S.focus='editor';S.vim='INSERT';S.full=false;render();const ta=$('sql');ta.focus();const p=t.sql.indexOf('   set ')+7;ta.setSelectionRange(p,p);
+ say(t.mode==='READ'?'UPDATE ready. This session is READ: :rw first, then run it.':'UPDATE ready. Nothing changes until you run it and :commit.','ok');
+}
+
+/* runbook */
+function rbKey(k){const t=T(),rb=t.rb;
+ if(k==='n'){if(rb.done>=RUNBOOK.steps.length){say('All steps done. C to commit.');return}const st=RUNBOOK.steps[rb.done];rb.done++;t.result={kind:'tag',text:`step ${rb.done} · SAVEPOINT s${rb.done} · ${st.tag}`,ms:40+rb.done*37};say(`Step ${rb.done} done: ${st.name}`,'ok');}
+ else if(k==='u'){if(!rb.done){say('Nothing to undo.');return}t.result={kind:'tag',text:`ROLLBACK TO SAVEPOINT s${rb.done} · step ${rb.done} undone`,ms:2};rb.done--;say('Undid the last step only.','ok')}
+ else if(k==='A')openFloat('confirm',{title:'abort runbook',text:`Roll back <b>all ${rb.done}</b> step(s) of "${RUNBOOK.name}"?`,yn:true,ok:()=>{t.rb=null;t.txn=null;t.result={kind:'tag',text:'ROLLBACK · nothing was saved',ms:1};say('Runbook aborted. Nothing was saved.','ok')}});
+ else if(k==='C'){if(rb.done<RUNBOOK.steps.length){say(`Only ${rb.done} of ${RUNBOOK.steps.length} steps done.`,'err');return}openFloat('confirm',{title:'commit runbook',text:`Commit "${RUNBOOK.name}" on <span class="${t.conn.prod?'r':''} h">${t.conn.name}</span>?\n\n`+RUNBOOK.steps.map(s=>'  '+pad(s.name,24)+' '+s.tag).join('\n')+`\n\n  transaction open ${mmss(Date.now()-t.txn.start)}`,typed:'commit',ok:()=>{t.rb=null;t.txn=null;t.result={kind:'tag',text:'COMMIT · runbook saved · log: ~/.local/state/pgterm/runbooks/backfill-codes-20261205.log',ms:3};say('Committed.','ok')}})}
+ else if(k==='q')rbKey('A');
+ render();
+}
+function startRB(){const t=T();closeFloat();
+ if(t.mode==='READ'){say('A runbook needs write mode: :rw first.','err');return}
+ if(t.conn.database!==RUNBOOK.db){say(`Refused: runbook is for database "${RUNBOOK.db}", this is "${t.conn.database}".`,'err');return}
+ t.rb={done:0};t.txn={start:Date.now(),n:0};t.result={kind:'tag',text:'BEGIN · runbook started',ms:1};S.focus='editor';S.vim='NORMAL';say('Runbook started: n to run step 1.','ok')}
+
+/* commands */
+function command(c){c=c.trim();const t=T();
+ if(c==='q'){say(t.txn?'Open transaction: :commit or :rollback first.':'(demo) pgterm would exit now.',t.txn?'err':'');return}
+ if(c==='rw'){if(t.txn){say(':rw needs an idle session: :commit or :rollback first.','err');return}if(t.conn.access!=='write'){say(`Refused: ${t.conn.name} has access: read in connections.yaml.`,'err');return}
+  if(t.conn.prod){openFloat('confirm',{title:'enable writes',text:`Enable writes on <span class="r h">${t.conn.name}</span>?\n<span class="d">${target(t.conn)}</span>`,typed:t.conn.name,ok:()=>{t.mode='WRITE';say('PROD WRITE enabled.','err')}});return}
+  t.mode='WRITE';say('Writes allowed on '+t.conn.name+'.','ok');return}
+ if(c==='ro'){if(t.txn){say(':ro needs an idle session.','err');return}t.mode='READ';say('Read-only.','ok');return}
+ if(c==='commit')return commit();if(c==='rollback')return rollback();
+ if(c==='help')return openFloat('help');
+ say('Unknown command: '+c,'err');
+}
+
+/* keys */
+document.addEventListener('keydown',e=>{
+ const k=e.key,t=T();
+ if(S.cmdOn){if(k==='Enter'){const v=$('cmd').value;S.cmdOn=false;$('cmd').style.display='none';command(v);e.preventDefault()}else if(k==='Escape'){S.cmdOn=false;$('cmd').style.display='none';render()}return}
+ if(S.float)return floatKey(e);
+ if(e.target===$('sql')){
+  if(k==='Escape'){S.vim='NORMAL';$('sql').blur();render();e.preventDefault()}
+  else if(k==='Enter'&&e.ctrlKey){e.preventDefault();run()}
+  return}
+ if(e.ctrlKey&&k==='j'){S.focus='output';e.preventDefault();render();return}
+ if(e.ctrlKey&&k==='k'){S.focus='editor';S.full=false;e.preventDefault();render();return}
+ if(e.ctrlKey||e.metaKey||e.altKey)return;
+ e.preventDefault();
+ if(S.pend==='space'){S.pend='';({c:()=>openFloat('conn'),o:()=>openFloat('saved'),s:()=>openFloat('saveas'),p:()=>openFloat('act'),r:()=>openFloat('rbpick')}[k]||(()=>{}))();return}
+ if(S.pend==='g'){S.pend='';if(k==='t'){S.cur=(S.cur+1)%S.tabs.length;render()}else if(k==='T'){S.cur=(S.cur-1+S.tabs.length)%S.tabs.length;render()}else if(k==='g'&&S.focus==='output'){S.row=0;render()}return}
+ if(k===' '){S.pend='space';say('space …  c connections · o saved queries · s save query · p live queries · r runbook');return}
+ if(k==='g'){S.pend='g';return}
+ if(k===':'){S.cmdOn=true;const c=$('cmd');c.style.display='block';c.value='';$('msg').style.display='none';setTimeout(()=>{c.focus();c.value=''},0);return}
+ if(k==='?'){openFloat('help');return}
+ if(t&&t.rb&&S.focus==='editor'&&'nuACq'.includes(k)){rbKey(k);return}
+ if(S.focus==='editor'){
+  if('iaoIA'.includes(k)&&!(t&&t.rb)){S.vim='INSERT';render();$('sql').focus();return}
+  if(k==='Enter'){run();return}
+ } else {
+  const r=t&&t.result;const R=r&&r.rows?r.rows.length:0,C=r&&r.cols?r.cols.length:0;
+  if(k==='j')S.row=Math.min(S.row+1,R-1);else if(k==='k')S.row=Math.max(0,S.row-1);
+  else if(k==='l')S.col=Math.min(S.col+1,C-1);else if(k==='h')S.col=Math.max(0,S.col-1);
+  else if(k==='G')S.row=Math.max(0,R-1);
+  else if(k==='f'){S.full=!S.full}
+  else if(k==='x'){openFloat('export');return}
+  else if(k==='e'){editCell();return}
+  else if(k==='Escape'){S.full=false}
+  render();
+ }
+});
+function floatKey(e){
+ const k=e.key,inInput=e.target.tagName==='INPUT';
+ if(k==='Escape'){if(S.float==='conn'&&inInput){e.target.blur();e.preventDefault();return}closeFloat();e.preventDefault();return}
+ const down=(k==='ArrowDown'||(e.ctrlKey&&k==='j')||(!inInput&&k==='j')),up=(k==='ArrowUp'||(e.ctrlKey&&k==='k')||(!inInput&&k==='k'));
+ const f=S.float;
+ if(f==='form'){if(e.ctrlKey&&k==='s'){e.preventDefault();saveForm()}return}
+ if(f==='confirm'){
+  if(F.typed){if(k==='Enter'){e.preventDefault();if($('fq').value===F.typed){const ok=F.ok;closeFloat();ok()}else{$('fq').value='';$('fq').placeholder='did not match'}}return}
+  e.preventDefault();if(k==='y'){const ok=F.ok;closeFloat();ok()}else if(k==='n')closeFloat();return}
+ if(down){F.i++;e.preventDefault();renderFloat();return}if(up){F.i=Math.max(0,F.i-1);e.preventDefault();renderFloat();return}
+ if(f==='conn'){
+  if(!inInput){
+   e.preventDefault();const c=connList()[F.i];
+   if(k==='/'){$('fq').focus()}
+   else if(k==='Enter'&&c)connect(c);
+   else if(k==='a')openFloat('form',{c:{group:'local',sslmode:'prefer',access:'read',prod:false}});
+   else if(k==='e'&&c)openFloat('form',{c:JSON.parse(JSON.stringify(c)),edit:c.name});
+   else if(k==='d'&&c)openFloat('confirm',{title:'delete connection',text:`Delete <b>${c.name}</b> from connections.yaml?`,yn:true,ok:()=>{CONNS=CONNS.filter(x=>x!==c);say('Deleted '+c.name+'.','ok');openFloat('conn')}});
+  } else if(k==='Enter'){e.preventDefault();e.target.blur()}
+  return}
+ if(f==='saved'&&k==='Enter'){e.preventDefault();const s=F.L[F.i];if(!s)return;const t=T();closeFloat();t.sql=s.sql;
+  if(/^\s*(update|insert|delete)/i.test(s.sql)&&t.mode!=='READ'){openFloat('confirm',{title:'saved query writes',text:`<b>${s.path}</b> changes data.\nRun it on <span class="${t.conn.prod?'r':''} h">${t.conn.name}</span> now?`,yn:true,ok:()=>run()});return}
+  run();return}
+ if(f==='saveas'&&k==='Enter'){e.preventDefault();let n=F.q.trim();if(!n)return;if(!n.endsWith('.sql'))n+='.sql';const ex=SAVED.find(s=>s.path===n);if(ex&&!F.exists){F.exists=true;renderFloat();return}if(ex)ex.sql=T().sql;else SAVED.push({path:n,sql:T().sql});closeFloat();say('Saved queries/'+n,'ok');return}
+ if(f==='act'){e.preventDefault();const a=ACT[F.i];if(!a)return;
+  if(k==='c'||k==='K'){if(a.you){F.note='<span class="y">That is pgterm itself.</span>';renderFloat();return}
+   if(k==='c'){F.note=`<span class="g">pg_cancel_backend(${a.pid}) → true</span> <span class="d">· the query stops, the session stays</span>`;a.state='idle';a.q='(cancelled) '+a.q;renderFloat()}
+   else openFloat('confirm',{title:'kill session',text:`Terminate session <b>${a.pid}</b> (${a.user}, ${a.state})?\n<span class="d">${esc(a.q)}</span>\n\nIts open transaction will be rolled back.`,yn:true,ok:()=>{ACT=ACT.filter(x=>x!==a);openFloat('act',{note:`<span class="g">pg_terminate_backend(${a.pid}) → true</span>`})}})}
+  else if(k==='r'){F.note='<span class="d">refreshed</span>';renderFloat()}return}
+ if(f==='export'){e.preventDefault();const fm=['md','csv','xlsx','json'][F.i];if(k==='Enter'){closeFloat();say(`Saved ~/pgterm/exports/result-20261205-0712.${fm} (0600)`,'ok')}else if(k==='y'){closeFloat();say(fm==='xlsx'?'xlsx is binary: save it instead.':'Copied '+fm+' to the terminal clipboard (OSC 52).',fm==='xlsx'?'err':'ok')}return}
+ if(f==='pick'&&k==='Enter'){e.preventDefault();const p=F.paths[F.i],o=F;closeFloat();
+  if(!p.path)putUpdate(o.table,o.col,o.pkc,o.pk,`${o.col} = '${o.full.replace(/'/g,"''")}'::jsonb`,`${o.col}::text = '${o.full.replace(/'/g,"''")}'`);
+  else{const pth='{'+p.path.join(',')+'}';putUpdate(o.table,o.col,o.pkc,o.pk,`${o.col} = jsonb_set(${o.col}, '${pth}', '${p.cur.replace(/'/g,"''")}')`,`${o.col} #> '${pth}' = '${p.cur.replace(/'/g,"''")}'`)}return}
+ if(f==='rbpick'&&k==='Enter'){e.preventDefault();startRB();return}
+}
+function saveForm(){
+ const c=F.c;$('fbody').querySelectorAll('input[data-k]').forEach(i=>{const k=i.dataset.k,v=i.value.trim();if(k.startsWith('ssh.')){c.ssh=c.ssh||{};c.ssh[k.slice(4)]=v}else c[k]=v});
+ c.prod=c.prod==='true';c.port=+c.port||5432;if(c.ssh&&!c.ssh.host)delete c.ssh;
+ for(const k of['name','host','database','user'])if(!c[k]){F.err=`Not saved: ${k} is required.`;renderFloat();return}
+ if(!['read','write'].includes(c.access)){F.err='Not saved: access must be read or write.';renderFloat();return}
+ if(!['disable','prefer','require','verify-ca','verify-full'].includes(c.sslmode)){F.err='Not saved: sslmode must be disable, prefer, require, verify-ca or verify-full.';renderFloat();return}
+ if(CONNS.some(x=>x.name===c.name&&x.name!==F.edit)){F.err=`Not saved: a connection named ${c.name} already exists.`;renderFloat();return}
+ if(F.edit)CONNS=CONNS.map(x=>x.name===F.edit?c:x);else CONNS.push(c);
+ openFloat('conn');F.i=connList().indexOf(c);say(`Saved ${c.name} to ~/.config/pgterm/connections.yaml`,'ok');renderFloat();
+}
+$('sql').addEventListener('input',()=>{T().sql=$('sql').value;$('gutter').textContent=T().sql.split('\n').map((_,i)=>i+1).join('\n')});
+$('sql').addEventListener('focus',()=>{S.focus='editor';S.vim='INSERT';render()});
+$('term').addEventListener('click',e=>{if(e.target===$('term')||e.target===$('output')){}});
+setInterval(()=>{const t=T();if((t&&t.txn)||S.float==='act')render()},1000);
+connect(CONNS[0]);
+</script>
+</body>
+</html>

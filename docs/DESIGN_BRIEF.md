@@ -1,156 +1,92 @@
 # pgterm: Design Brief Document
 
+**The UI spec is [pgterm-demo.html](pgterm-demo.html).** Open it in a browser and use the keys. This file fixes the rules behind it and the full keymap; where the demo and this file disagree, raise it rather than guess.
+
 ## 1. Feel
 
-Closer to a clean nvim window than a dashboard. Whitespace separates things. No boxes around panes, icons, spinners, or animation.
+Closer to a clean nvim window than a dashboard. Whitespace separates things. No icons, spinners or animation. The only borders are the floating window and the full-size output.
 
-## 2. Main screen
+## 2. Screen
 
-```
- local-dev  app@127.0.0.1/app                                 WRITE
+| Region | Contents |
+|---|---|
+| Top line | Tabs `1:local-dev  2:prod-main` (current underlined), then right-aligned `PROD ·` (prod only), mode, transaction |
+| Editor (~70%) | Line numbers, SQL. Dimmed when output has focus. Replaced by the runbook view during a runbook |
+| Status bar | `scratch.sql · NORMAL` (or `INSERT`, `OUTPUT`, runbook file) · `user@host:port/db via bastion` · `1/2` |
+| Output (~30%) | Grid, command tag, error, or connect layers; footer `N rows · ms · row r col c · name (type)` |
+| Message line | Last message, else hints for the focused pane; `:` turns it into the command line |
 
- id   state    payload                              updated_at
- 41   failed   {"retry": 3, "url": "https://ap…     2026-11-25 08:12:04+00
- 42   failed  ▌{"retry": 9, "url": "https://ap…     2026-11-25 08:12:09+00
- 43   done     NULL                                 2026-11-25 08:13:40+00
+Mode words: `READ` (dim), `WRITE` (yellow), `PROD WRITE` (red). Transaction: `TRANSACTION mm:ss` (yellow, ticking), `FAILED TRANSACTION` (red).
 
- 3 rows · 12 ms
- ────────────────────────────────────────────────────────────────────
- app=> select id, state, payload, updated_at from jobs
-   ->  order by id limit 3;
- NORMAL
-```
+Floating windows sit centred over the screen with a titled border: connections, new/edit connection, saved queries, save query, live queries, export, edit cell (key picker), confirm, runbooks, keys. One at a time.
 
-- Header: where you are. Grid: data. Footer: what happened. Prompt: what is next.
-- In read mode the header says `READ`; with a transaction, `WRITE · IN TRANSACTION` or `FAILED TRANSACTION`.
+## 3. Grid
+
+- NULL is the word `NULL`, dim. Empty string is blank.
+- Columns fit content up to 36 cells; cut on grapheme boundaries with `…`.
 - Truncation is text: `10,000 rows shown · limit reached · total unknown`.
+- Selected cell is reverse video.
 
-## 3. JSON view
+## 4. Confirmations
 
-```
- payload · jsonb
+| Action | Confirmation |
+|---|---|
+| `:rw` on prod | Type the connection name |
+| `:commit` on prod in write mode | Type `commit` |
+| Runbook `C` (any connection) | Summary of step tags and transaction age, then type `commit` |
+| Runbook `A` / `q`, kill session, delete connection, saved query in write mode (D6) | `y` / `n` |
+| Overwrite saved query | `Enter` again |
 
- {
-   "retry": 9,
-   "url": "https://api.example.com"
- }
+A mismatched typed word clears the field and says `did not match`. Production names in confirmations are red and bold.
 
- e edit · y yank · / search · esc back
-```
+## 5. Color
 
-## 4. Edit diff
-
-```
- public.jobs.payload   id = 42
- local-dev  app@127.0.0.1/app                                 WRITE
-
-   {
- -   "retry": 9,
- +   "retry": 0,
-     "url": "https://api.example.com"
-   }
-
- triggers will run: jobs_audit (effects not shown)
-
- y save · e edit again · q discard
-```
-
-## 5. Unlocking production
-
-```
- Enable writes on prod-main?
- ops@db.internal/app
-
- Type the connection name: prod-main█                     esc cancel
-```
-
-## 6. Picker
-
-```
- queries                                                   2/41
- /lock
-
-   operations / locks / blocked.sql
- ▌ operations / locks / current_locks.sql
-```
-
-Connections use the same layout.
-
-## 7. Color
-
-Use the terminal's 16 ANSI colors and background so the user's theme applies.
+Use the terminal's 16 ANSI colors and background so the user's theme applies. The demo's palette is illustrative only.
 
 | Role | Style |
 |---|---|
 | Data | Default foreground |
-| Labels, NULL, hints | Dim |
-| Selected cell, active match | Reverse |
-| Column headers | Bold |
-| `WRITE` | Yellow |
-| Production name, errors, removed lines | Red |
-| Added lines | Green |
+| Labels, NULL, hints, line numbers | Dim |
+| Selected cell, list cursor | Reverse |
+| Column headers, step names | Bold |
+| `WRITE`, transaction timer, warnings | Yellow |
+| `PROD`, `PROD WRITE`, `FAILED TRANSACTION`, errors, age > 5 min | Red |
+| Done steps `✓`, success messages | Green |
+| Group headings, SQL previews | Cyan |
 
-Color never carries meaning alone: state is always a word and diffs keep `+`/`-`. Production write mode reads `PROD WRITE`.
+Color never carries meaning alone: every state is also a word.
 
-## 8. Layout rules
+## 6. Layout rules
 
-- The prompt grows to at most one third of the height, then scrolls.
 - Below 60 columns, hide user and host before the connection name or mode.
-- Columns fit content up to 40 cells; cut on grapheme boundaries with `…`.
-- Below 12 rows, hide hints first. Truncation and mode are never hidden.
-- `\x` shows one record vertically.
+- Below 12 rows, hide hints first. Mode, transaction state and truncation are never hidden.
+- Full-size output covers the editor; the top line and message line stay.
 
-## 9. Keymap
+## 7. Keymap
 
-**Prompt, insert mode**
+**Editor, normal:** `i a o I A` insert · `h j k l w b e 0 $ gg G` move · `x dd D u` edit · `v`/`V` select · `Enter` or `Ctrl+Enter` run the highlighted statement (or the selection) · `Ctrl+j` output · `gt`/`gT` tab · `:` command · `?` help
+**Editor, insert:** `Esc` normal · `Ctrl+Enter` run the highlighted statement (needs kitty keyboard support; `Esc Enter` always works)
+**Current statement:** the statement under the cursor is drawn extra bold on a slightly different background, so it is always clear what will run. With a visual selection, the selection is what runs.
+**Space prefix (normal):** `c` connections · `o` saved queries · `s` save query · `p` live queries · `r` runbook
+**Output:** `h j k l` cell · `gg`/`G` first/last row · `f` full size · `e` edit cell · `x` export · `Ctrl+k` / `Esc` editor
+**Connections:** `j`/`k` · `/` search · `Enter` connect · `a` add · `e` edit · `d` delete · form: `Tab` next field, `Ctrl+s` save
+**Saved queries:** type to search · `Ctrl+j`/`Ctrl+k` or arrows · `Enter` paste and run
+**Live queries:** `j`/`k` · `c` cancel query · `K` kill session · `r` refresh
+**Export:** `j`/`k` format · `Enter` save · `y` clipboard
+**Runbook:** `n` next step · `u` undo last step · `A` abort all · `C` commit · `q` abort (asks)
+**Everywhere:** `Esc` closes the floating window
+**Commands:** `:rw` · `:ro` · `:commit` · `:rollback` · `:help` · `:q`
 
-| Key | Action |
-|---|---|
-| `Esc` | Normal mode |
-| `Enter` | Run if complete, else new line |
-| `Tab` | Complete |
-| `ctrl+p` / `ctrl+n` | History |
-| `ctrl+c` | Cancel query, else clear |
-| `ctrl+d` | Quit when empty |
+**Not yet bound (Q8):** open SQL in `$EDITOR` (`v` is taken by vim's visual mode in a full editor), history, cancel own running query (assumed `Ctrl+c`). The demo's help omits the connection, export, `r` refresh, `:ro` and `:help` keys; the real help lists all of them. A test asserts that help lists every bound key.
 
-**Prompt, normal mode**
+The vim subset is deliberately small; anything longer goes to `$EDITOR`.
 
-| Key | Action |
-|---|---|
-| `h l w b e 0 $` | Move |
-| `j k` | Line, then history at the edge |
-| `i a I A o` | Insert |
-| `x D dd cc p u` | Edit |
-| `v` | **Open in `$EDITOR`** |
-| `Enter` | Run |
-| `:` | Command |
-| `ctrl+w` | Grid |
+## 8. Words
 
-`v` opens the editor, as in shell vi mode. There is no visual mode.
+Short sentences without blame:
 
-**Grid**
+`Connected to local-dev · read-only session · :rw to allow writes` · `Writes allowed on local-dev.` · `PROD WRITE enabled.` · `Committed.` · `Rolled back. Nothing was saved.` · `Failed transaction: only :rollback works now.` · `Refused: staging-api has access: read in connections.yaml.` · `:rw needs an idle session: :commit or :rollback first.` · `UPDATE ready. Nothing changes until you run it and :commit.` · `Not changed: the row changed or is gone.` · `Can't edit: this result has no table and primary key behind it.` · `Can't edit the primary key here.` · `Refused: runbook is for database "app", this is "lab".` · `Runbook aborted. Nothing was saved.` · `That is pgterm itself.` · `Saved ~/pgterm/exports/result-20261205-071204.csv (0600)` · `Sent csv to the terminal clipboard.` (delivery cannot be confirmed; the demo's "Copied" is wrong) · `xlsx is binary: save it instead.`
 
-| Key | Action |
-|---|---|
-| `h j k l`, `gg G`, `0 $`, `ctrl+d ctrl+u`, `zz` | Move |
-| `/ n N` | Search |
-| `Enter` | View value |
-| `e` | **Edit `jsonb` in `$EDITOR`** |
-| `y` / `Y` | Yank row / result as Markdown |
-| `[` / `]` | Previous / next result |
-| `r` | Run again |
-| `i`, `ctrl+w` | Prompt |
-| `?` | Help |
+## 9. Accessibility
 
-**Commands:** `:c` connections · `:o` queries · `:w file` write · `:rw` · `:ro` · `:help` · `:q`
-**Backslash:** `\e \l \dn \dt \d name \x \? \q`
-
-A test asserts that help lists every bound key.
-
-## 10. Words
-
-Short sentences without blame: `Saved.` · `Cancelled.` · `Not saved: the value changed while you were editing.` · `Can't edit: include the primary key (id) in the query.` · `Can't edit: this query reads more than one table.` · `Sent to terminal clipboard.` (delivery cannot be confirmed)
-
-## 11. Accessibility
-
-Every action has a key. The TUI is visual; `pgterm run` is the screen-reader-friendly reading path. JSONB cell editing has no non-TUI path in v0.1; SQL in a script is the alternative.
+Every action has a key; no mouse. Every state is a word, so `NO_COLOR` loses nothing. pgterm is a visual TUI with no non-interactive path; exports (Markdown, CSV, JSON) are the screen-reader-friendly way to read a result.
