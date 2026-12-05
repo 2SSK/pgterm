@@ -21,24 +21,27 @@ url = "postgres://me@localhost/app" # laptop
 # staging comes next
 [connections.staging]
 url = "postgres://me@stage/app"
-password_command = "pass show stage"
+
+[connections.staging.ssh] # through the bastion
+host = "bastion"
+user = "me"
 `
 
 func TestSaveConnection(t *testing.T) {
 	t.Run("add keeps every comment", func(t *testing.T) {
 		path := write(t, commented)
-		cfg, err := SaveConnection(path, "", "prod", Connection{URL: "postgres://app@db/app", PasswordCommand: `op read "op://db/prod"`})
+		cfg, err := SaveConnection(path, "", "prod", Connection{URL: "postgres://app@db/app", SSH: &SSH{Host: "jump", Port: 2222, User: "me", Key: `~/.ssh/"odd"`}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if cfg.Connections["prod"].PasswordCommand != `op read "op://db/prod"` {
+		if s := cfg.Connections["prod"].SSH; s == nil || *s != (SSH{Host: "jump", Port: 2222, User: "me", Key: `~/.ssh/"odd"`}) {
 			t.Errorf("cfg = %+v", cfg.Connections["prod"])
 		}
 		data, _ := os.ReadFile(path)
 		if !strings.HasPrefix(string(data), commented) {
 			t.Errorf("the existing text must stay as it was:\n%s", data)
 		}
-		if !strings.HasSuffix(string(data), "\n[connections.prod]\nurl = \"postgres://app@db/app\"\npassword_command = \"op read \\\"op://db/prod\\\"\"\n") {
+		if !strings.HasSuffix(string(data), "\n[connections.prod]\nurl = \"postgres://app@db/app\"\n\n[connections.prod.ssh]\nhost = \"jump\"\nport = 2222\nuser = \"me\"\nkey = \"~/.ssh/\\\"odd\\\"\"\n") {
 			t.Errorf("new table:\n%s", data)
 		}
 	})
@@ -50,7 +53,7 @@ func TestSaveConnection(t *testing.T) {
 		}
 		data, _ := os.ReadFile(path)
 		got := string(data)
-		for _, keep := range []string{"# my notes about pgterm", "# the one I use", "# Connections below.", "# staging comes next", `password_command = "pass show stage"`} {
+		for _, keep := range []string{"# my notes about pgterm", "# the one I use", "# Connections below.", "# staging comes next", `host = "bastion"`} {
 			if !strings.Contains(got, keep) {
 				t.Errorf("lost %q:\n%s", keep, got)
 			}
@@ -134,4 +137,31 @@ func TestTOMLString(t *testing.T) {
 	if got := tomlString("a\"b\\c\nd"); got != `"a\"b\\c\u000Ad"` {
 		t.Errorf("tomlString = %s", got)
 	}
+}
+
+func TestSSHTableGoesWithItsConnection(t *testing.T) {
+	t.Run("edit replaces the ssh table too", func(t *testing.T) {
+		path := write(t, commented)
+		cfg, err := SaveConnection(path, "staging", "staging", Connection{URL: "postgres://me@stage/app"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(path)
+		if cfg.Connections["staging"].SSH != nil || strings.Contains(string(data), "bastion") {
+			t.Errorf("the old ssh table stays:\n%s", data)
+		}
+	})
+	t.Run("delete removes the ssh table too", func(t *testing.T) {
+		path := write(t, commented)
+		if _, err := DeleteConnection(path, "staging"); err != nil {
+			t.Fatal(err)
+		}
+		data, _ := os.ReadFile(path)
+		if strings.Contains(string(data), "[connections.staging") || strings.Contains(string(data), "bastion") {
+			t.Errorf("left behind:\n%s", data)
+		}
+		if !strings.Contains(string(data), "[connections.local]") {
+			t.Errorf("deleted too much:\n%s", data)
+		}
+	})
 }

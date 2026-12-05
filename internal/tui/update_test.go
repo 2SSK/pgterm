@@ -1426,13 +1426,26 @@ func TestBackslashC(t *testing.T) {
 
 // fakeConnStore keeps connections in memory.
 type fakeConnStore struct {
-	conns []ConnectionInfo
-	err   error
+	conns     []ConnectionInfo
+	passwords map[string]string
+	err       error
 }
 
-func (f *fakeConnStore) Save(old string, c ConnectionInfo) ([]ConnectionInfo, error) {
+func (f *fakeConnStore) Password(name string) (string, error) { return f.passwords[name], nil }
+
+func (f *fakeConnStore) Save(old string, c ConnectionInfo, password *string) ([]ConnectionInfo, error) {
 	if f.err != nil {
 		return nil, f.err
+	}
+	if f.passwords == nil {
+		f.passwords = map[string]string{}
+	}
+	switch {
+	case password == nil:
+	case *password == "":
+		delete(f.passwords, c.Name)
+	default:
+		f.passwords[c.Name] = *password
 	}
 	out := []ConnectionInfo{}
 	for _, x := range f.conns {
@@ -1491,7 +1504,7 @@ func TestConnectionsWindow(t *testing.T) {
 	m = openWindow(t, m)
 
 	box := boxText(m)
-	for _, want := range []string{"Connections ─ Databases", "● local", "prod", "ctrl+n new", "1 of 2", "PGPASSWORD"} {
+	for _, want := range []string{"Connections ─ Databases", "● local", "prod", "ctrl+n new", "1 of 2"} {
 		if !strings.Contains(box, want) {
 			t.Errorf("connections page lacks %q:\n%s", want, box)
 		}
@@ -1570,25 +1583,70 @@ func TestConnectionForm(t *testing.T) {
 	if m.win.form == nil {
 		t.Fatal("ctrl+n opens the form")
 	}
-	if box := boxText(m); !strings.Contains(box, "New connection") || !strings.Contains(box, "password_command") || !strings.Contains(box, "~/.pgpass") {
+	if box := boxText(m); !strings.Contains(box, "New connection") || !strings.Contains(box, "▸ SSL") || !strings.Contains(box, "▸ SSH tunnel") || !strings.Contains(box, "keyring") || strings.Contains(box, "password cmd") {
 		t.Errorf("form:\n%s", box)
 	}
+	tab := tea.KeyPressMsg{Code: tea.KeyTab}
 	m = typeKeys(t, m, "stage")
-	m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
-	m = typeKeys(t, m, "postgres://me@stage/app")
+	m, _ = update(t, m, tab)
+	m, _ = update(t, m, tea.PasteMsg{Content: "postgres://me:s3cret@stage.internal:6432/app?sslmode=require"})
+	f := m.win.form
+	if f.value(fHost) != "stage.internal" || f.value(fPort) != "6432" || f.value(fUser) != "me" || f.value(fDatabase) != "app" || f.fields[fPassword].Value() != "s3cret" {
+		t.Fatalf("pasting a URL fills the fields: %q %q %q %q", f.value(fHost), f.value(fPort), f.value(fUser), f.value(fDatabase))
+	}
+	box := boxText(m)
+	if strings.Contains(box, "…") {
+		t.Errorf("no field overflows the frame:\n%s", box)
+	}
+	if strings.Contains(box, "s3cret") || !strings.Contains(box, "••••••") || !strings.Contains(box, "▾ SSL") || !strings.Contains(box, "require") {
+		t.Errorf("the password is masked and sslmode fills the open SSL section:\n%s", box)
+	}
 	m, cmd := update(t, m, enter)
 	m = apply(t, m, cmd)
-	if m.win.form != nil || len(store.conns) != 3 || store.conns[2].URL != "postgres://me@stage/app" {
+	if m.win.form != nil || len(store.conns) != 3 || store.conns[2].URL != "postgres://me@stage.internal:6432/app?sslmode=require" {
 		t.Fatalf("saved: form=%v conns=%+v", m.win.form, store.conns)
+	}
+	if store.passwords["stage"] != "s3cret" || !strings.Contains(m.message, "keyring") {
+		t.Errorf("the password goes to the store, not the URL: %v %q", store.passwords, m.message)
 	}
 	if it, _ := m.win.pick.selected(); it.label != "stage" {
 		t.Errorf("the new connection is selected, got %q", it.label)
 	}
 
-	m, _ = update(t, m, ctrl('e'))
-	if m.win.form == nil || m.win.form.old != "stage" || m.win.form.fields[1].Value() != "postgres://me@stage/app" {
+	m, cmd = update(t, m, ctrl('e'))
+	if f := m.win.form; f == nil || f.old != "stage" || f.value(fHost) != "stage.internal" || f.value(fPort) != "6432" {
 		t.Fatal("ctrl+e opens the form filled in")
 	}
+	m = apply(t, m, cmd) // the keyring read
+	if v := m.win.form.fields[fPassword].Value(); v != "s3cret" {
+		t.Fatalf("editing loads the saved password, got %q", v)
+	}
+	if box := boxText(m); strings.Contains(box, "s3cret") {
+		t.Errorf("loaded hidden:\n%s", box)
+	}
+	m, _ = update(t, m, ctrl('r'))
+	if box := boxText(m); !strings.Contains(box, "s3cret") {
+		t.Errorf("ctrl+r shows the saved password:\n%s", box)
+	}
+	t.Run("an untouched password is not written again; a cleared one is forgotten", func(t *testing.T) {
+		store.passwords["stage"] = "s3cret"
+		m, cmd := update(t, m, ctrl('s'))
+		if msg := cmd().(connsChangedMsg); strings.Contains(msg.note, "password") {
+			t.Errorf("untouched: %q", msg.note)
+		}
+		m, _ = update(t, m, ctrl('e'))
+		m = apply(t, m, func() tea.Msg { return passwordLoadedMsg{name: "stage", password: "s3cret"} })
+		for range 4 {
+			m, _ = update(t, m, tab)
+		}
+		m, _ = update(t, m, tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}) // clear the line
+		m, cmd = update(t, m, ctrl('s'))
+		m = apply(t, m, cmd)
+		if _, ok := store.passwords["stage"]; ok || !strings.Contains(m.message, "removed from the keyring") {
+			t.Errorf("cleared: %v %q", store.passwords, m.message)
+		}
+		store.passwords["stage"] = "s3cret"
+	})
 	m, _ = update(t, m, esc)
 	if m.win.form != nil || !m.win.open {
 		t.Fatal("esc leaves the form, not the window")
@@ -1611,10 +1669,122 @@ func TestConnectionForm(t *testing.T) {
 			t.Errorf("deleting=%q err=%q", m.win.deleting, m.win.err)
 		}
 	})
+	t.Run("ctrl+r shows and hides the password; alt+backspace deletes a word", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('n'))
+		m, _ = update(t, m, tab, tab, tab, tab) // name host port user → password
+		if m.win.form.current().field != fPassword {
+			t.Fatalf("focus on %d", m.win.form.current().field)
+		}
+		m = typeKeys(t, m, "abc def")
+		if box := boxText(m); strings.Contains(box, "abc") || !strings.Contains(box, "•••••••") || !strings.Contains(box, "ctrl+r show password") {
+			t.Errorf("hidden by default, even when focused:\n%s", box)
+		}
+		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace, Mod: tea.ModAlt})
+		if v := m.win.form.fields[fPassword].Value(); v != "abc " {
+			t.Errorf("alt+backspace while hidden left %q", v)
+		}
+		m, _ = update(t, m, ctrl('r'))
+		if box := boxText(m); !strings.Contains(box, "abc") || !strings.Contains(box, "ctrl+r hide password") {
+			t.Errorf("ctrl+r shows it:\n%s", box)
+		}
+		m, _ = update(t, m, tab)
+		if box := boxText(m); !strings.Contains(box, "abc") {
+			t.Errorf("it stays shown when the focus moves on:\n%s", box)
+		}
+		m, _ = update(t, m, ctrl('r'))
+		if box := boxText(m); strings.Contains(box, "abc") {
+			t.Errorf("ctrl+r again hides it:\n%s", box)
+		}
+	})
+	t.Run("SSL mode is checked", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('n'))
+		m = typeKeys(t, m, "s")
+		m, _ = update(t, m, tab)
+		m = typeKeys(t, m, "h")
+		m, _ = update(t, m, tab, tab, tab, tab, tab, enter, tab) // → SSL heading, open, mode
+		m = typeKeys(t, m, "verify")
+		m, cmd := update(t, m, enter)
+		if cmd != nil || !strings.Contains(m.win.form.err, "verify-full") {
+			t.Errorf("err = %q", m.win.form.err)
+		}
+	})
+	t.Run("an SSH tunnel is saved with the connection", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('n'))
+		m = typeKeys(t, m, "behind")
+		m, _ = update(t, m, tab)
+		m = typeKeys(t, m, "db.internal")
+		for m.win.form.current() != (formRow{field: -1, section: 1}) {
+			m, _ = update(t, m, tab)
+		}
+		if box := boxText(m); !strings.Contains(box, "▸ SSH tunnel") || !strings.Contains(box, "off") {
+			t.Errorf("closed and off:\n%s", box)
+		}
+		m, _ = update(t, m, enter, tab)
+		m = typeKeys(t, m, "bastion")
+		m, _ = update(t, m, tab)
+		m = typeKeys(t, m, "2222")
+		m, _ = update(t, m, enter)
+		if !strings.Contains(m.win.form.err, "needs a user") {
+			t.Fatalf("err = %q", m.win.form.err)
+		}
+		m, _ = update(t, m, tab)
+		m = typeKeys(t, m, "me")
+		m, cmd := update(t, m, enter)
+		m = apply(t, m, cmd)
+		var got *SSHInfo
+		for _, c := range store.conns {
+			if c.Name == "behind" {
+				got = c.SSH
+			}
+		}
+		if got == nil || *got != (SSHInfo{Host: "bastion", Port: 2222, User: "me"}) {
+			t.Fatalf("ssh = %+v", got)
+		}
+		m, _ = update(t, m, ctrl('e'))
+		if f := m.win.form; f == nil || !f.open[1] || f.value(fSSHHost) != "bastion" || f.value(fSSHPort) != "2222" {
+			t.Error("editing opens the SSH section filled in")
+		}
+	})
+	t.Run("typing a URL by hand fills the fields when leaving host", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('n'))
+		m = typeKeys(t, m, "dev")
+		m, _ = update(t, m, tab)
+		m = typeKeys(t, m, "postgres://")
+		if m.win.form.value(fHost) != "postgres://" {
+			t.Fatal("not split while typing")
+		}
+		m = typeKeys(t, m, "u@devhost/d")
+		m, _ = update(t, m, tab)
+		if f := m.win.form; f.value(fHost) != "devhost" || f.value(fUser) != "u" || f.focus != fPort {
+			t.Errorf("host=%q user=%q focus=%d", f.value(fHost), f.value(fUser), f.focus)
+		}
+	})
+	t.Run("name and host are needed", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('n'))
+		m, cmd := update(t, m, enter)
+		if cmd != nil || !strings.Contains(m.win.form.err, "name") {
+			t.Errorf("err = %q", m.win.form.err)
+		}
+	})
+	t.Run("saved, but the keyring failed: the form closes and says so", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('n'))
+		m = typeKeys(t, m, "x")
+		m, _ = update(t, m, tab)
+		m = typeKeys(t, m, "h")
+		m, cmd := update(t, m, enter)
+		msg := cmd().(connsChangedMsg)
+		msg.err = errors.New("saved, but could not save the password in the keyring: locked")
+		m, _ = update(t, m, msg)
+		if m.win.form != nil || !strings.Contains(m.message, "locked") {
+			t.Errorf("form=%v message=%q", m.win.form, m.message)
+		}
+	})
 	t.Run("a refused save keeps the form with the reason", func(t *testing.T) {
 		store.err = errors.New(`name "my db": use letters, digits, - and _`)
 		m, _ := update(t, m, ctrl('n'))
 		m = typeKeys(t, m, "my db")
+		m, _ = update(t, m, tab)
+		m = typeKeys(t, m, "h")
 		m, cmd := update(t, m, ctrl('s'))
 		m = apply(t, m, cmd)
 		if m.win.form == nil || !strings.Contains(m.win.form.err, "letters, digits") {

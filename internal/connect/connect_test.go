@@ -3,6 +3,7 @@ package connect
 import (
 	"context"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -16,7 +17,7 @@ func TestResolve(t *testing.T) {
 	cfg := config.Default()
 	cfg.Connections = map[string]config.Connection{
 		"local": {URL: "postgres://me@localhost/app"},
-		"prod":  {URL: "postgres://app@db/app", PasswordCommand: "pass show prod"},
+		"prod":  {URL: "postgres://app@db/app", SSH: &config.SSH{Host: "jump", User: "me"}},
 	}
 
 	tests := []struct {
@@ -24,7 +25,7 @@ func TestResolve(t *testing.T) {
 		want           Target
 		err            string
 	}{
-		{"by name", "prod", "", Target{Name: "prod", URL: "postgres://app@db/app", PasswordCommand: "pass show prod"}, ""},
+		{"by name", "prod", "", Target{Name: "prod", URL: "postgres://app@db/app", SSH: &config.SSH{Host: "jump", User: "me"}}, ""},
 		{"a URL", "postgres://x@y/z", "", Target{URL: "postgres://x@y/z"}, ""},
 		{"key=value", "host=y dbname=z", "", Target{URL: "host=y dbname=z"}, ""},
 		{"the default", "", "local", Target{Name: "local", URL: "postgres://me@localhost/app"}, ""},
@@ -42,7 +43,7 @@ func TestResolve(t *testing.T) {
 				}
 				return
 			}
-			if err != nil || got != tt.want {
+			if err != nil || !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("Resolve = %+v, %v; want %+v", got, err, tt.want)
 			}
 		})
@@ -77,46 +78,47 @@ func (f *fakeDial) dial(_ context.Context, _ string, password string) (*db.DB, e
 	return nil, &pgconn.PgError{Code: "28P01", Message: "password authentication failed"}
 }
 
+func noSaved(string) (string, error) { return "", nil }
+
 func TestOpenPasswordOrder(t *testing.T) {
 	ctx := context.Background()
 	noPrompt := func(string) (string, error) { return "", errors.New("no terminal") }
 
 	t.Run("pgpass or PGPASSWORD are enough: nothing else runs", func(t *testing.T) {
 		f := &fakeDial{good: ""}
-		if _, err := open(ctx, Target{URL: "u", PasswordCommand: "false"}, noPrompt, f.dial, func(string) bool { return true }); err != nil {
+		if _, err := open(ctx, Target{Name: "prod", URL: "u"}, noPrompt, f.dial, func(string) bool { return true }, func(string) (string, error) { t.Fatal("pgpass is enough"); return "", nil }); err != nil {
 			t.Fatal(err)
 		}
 		if len(f.tried) != 1 {
 			t.Errorf("tried %v", f.tried)
 		}
 	})
-	t.Run("password_command when libpq found none", func(t *testing.T) {
-		f := &fakeDial{good: "s3cret"}
-		_, err := open(ctx, Target{URL: "u", PasswordCommand: "printf 's3cret\\nignored'"}, noPrompt, f.dial, func(string) bool { return false })
-		if err != nil || len(f.tried) != 1 || f.tried[0] != "s3cret" {
-			t.Fatalf("tried %v, err %v", f.tried, err)
-		}
-	})
 	t.Run("a prompt after the server says no", func(t *testing.T) {
 		f := &fakeDial{good: "typed"}
 		prompt := func(string) (string, error) { return "typed", nil }
-		_, err := open(ctx, Target{URL: "u"}, prompt, f.dial, func(string) bool { return false })
+		_, err := open(ctx, Target{URL: "u"}, prompt, f.dial, func(string) bool { return false }, noSaved)
 		if err != nil || strings.Join(f.tried, ",") != ",typed" {
 			t.Fatalf("tried %q, err %v", f.tried, err)
 		}
 	})
 	t.Run("no prompt available: the server's error", func(t *testing.T) {
 		f := &fakeDial{good: "x"}
-		_, err := open(ctx, Target{URL: "u"}, noPrompt, f.dial, func(string) bool { return false })
+		_, err := open(ctx, Target{URL: "u"}, noPrompt, f.dial, func(string) bool { return false }, noSaved)
 		if err == nil || !strings.Contains(err.Error(), "password authentication failed") {
 			t.Fatalf("err = %v", err)
 		}
 	})
-	t.Run("a failing password_command says so", func(t *testing.T) {
-		f := &fakeDial{good: "x"}
-		_, err := open(ctx, Target{URL: "u", PasswordCommand: "echo nope >&2; exit 3"}, noPrompt, f.dial, func(string) bool { return false })
-		if err == nil || !strings.Contains(err.Error(), "password_command") || !strings.Contains(err.Error(), "nope") {
-			t.Fatalf("err = %v", err)
+	t.Run("a named connection uses its saved password", func(t *testing.T) {
+		f := &fakeDial{good: "kept"}
+		saved := func(name string) (string, error) {
+			if name != "prod" {
+				t.Errorf("looked up %q", name)
+			}
+			return "kept", nil
+		}
+		_, err := open(ctx, Target{Name: "prod", URL: "u"}, noPrompt, f.dial, func(string) bool { return false }, saved)
+		if err != nil || strings.Join(f.tried, ",") != "kept" {
+			t.Fatalf("tried %q, err %v", f.tried, err)
 		}
 	})
 	t.Run("other errors are not retried", func(t *testing.T) {
@@ -126,7 +128,7 @@ func TestOpenPasswordOrder(t *testing.T) {
 			return nil, errors.New("connection refused")
 		}
 		prompt := func(string) (string, error) { t.Fatal("must not prompt"); return "", nil }
-		if _, err := open(ctx, Target{URL: "u"}, prompt, dial, func(string) bool { return false }); err == nil || calls != 1 {
+		if _, err := open(ctx, Target{URL: "u"}, prompt, dial, func(string) bool { return false }, noSaved); err == nil || calls != 1 {
 			t.Fatalf("calls %d err %v", calls, err)
 		}
 	})
@@ -165,7 +167,7 @@ func TestSwitcherNames(t *testing.T) {
 	if s.Current().URL != "postgres://x@127.0.0.1:1/a" {
 		t.Error("a failed switch keeps the current target")
 	}
-	if err := withPasswordHint(&pgconn.PgError{Code: "28P01"}); !strings.Contains(err.Error(), "~/.pgpass") {
+	if err := withPasswordHint(&pgconn.PgError{Code: "28P01"}); !strings.Contains(err.Error(), "save its password") {
 		t.Errorf("hint missing: %v", err)
 	}
 }

@@ -2,14 +2,17 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type DB struct {
-	conn  *pgconn.PgConn
-	label string
+	conn    *pgconn.PgConn
+	label   string
+	onClose func() error // e.g. the SSH tunnel under the connection
 }
 
 // Result holds one statement's output. Columns is empty for statements that
@@ -21,12 +24,31 @@ type Result struct {
 	Tag     string
 }
 
-// Option adjusts the connection settings parsed from the DSN.
-type Option func(*pgconn.Config)
+// Option adjusts how Connect connects.
+type Option func(*options)
+
+type options struct {
+	cfg     *pgconn.Config
+	onClose func() error
+}
 
 // WithPassword supplies a password the DSN, PGPASSWORD and ~/.pgpass did not.
 func WithPassword(password string) Option {
-	return func(c *pgconn.Config) { c.Password = password }
+	return func(o *options) { o.cfg.Password = password }
+}
+
+// WithDialer connects through dial, e.g. an SSH tunnel. Host names are not
+// resolved here but passed to dial, so a name only the far side knows works.
+func WithDialer(dial func(ctx context.Context, network, addr string) (net.Conn, error)) Option {
+	return func(o *options) {
+		o.cfg.DialFunc = dial
+		o.cfg.LookupFunc = func(_ context.Context, host string) ([]string, error) { return []string{host}, nil }
+	}
+}
+
+// WithOnClose runs f when the connection is closed, after the session ends.
+func WithOnClose(f func() error) Option {
+	return func(o *options) { o.onClose = f }
 }
 
 // Connect opens a read-only session: the server refuses writes with SQLSTATE
@@ -36,8 +58,9 @@ func Connect(ctx context.Context, dsn string, opts ...Option) (*DB, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse dsn: %w", err)
 	}
+	o := options{cfg: cfg}
 	for _, opt := range opts {
-		opt(cfg)
+		opt(&o)
 	}
 	cfg.RuntimeParams["default_transaction_read_only"] = "on"
 	cfg.RuntimeParams["application_name"] = "pgterm"
@@ -47,7 +70,7 @@ func Connect(ctx context.Context, dsn string, opts ...Option) (*DB, error) {
 		return nil, err
 	}
 
-	return &DB{conn: conn, label: label(cfg)}, nil
+	return &DB{conn: conn, label: label(cfg), onClose: o.onClose}, nil
 }
 
 // Label names the session for the status bar: user@host:port/db. It never
@@ -61,5 +84,9 @@ func label(cfg *pgconn.Config) string {
 }
 
 func (db *DB) Close(ctx context.Context) error {
-	return db.conn.Close(ctx)
+	err := db.conn.Close(ctx)
+	if db.onClose != nil {
+		err = errors.Join(err, db.onClose())
+	}
+	return err
 }

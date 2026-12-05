@@ -101,6 +101,14 @@ func (p *picker) key(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, true
 }
 
+// paste types pasted text into the filter.
+func (p *picker) paste(msg tea.PasteMsg) tea.Cmd {
+	var cmd tea.Cmd
+	p.filter, cmd = p.filter.Update(msg)
+	p.sel = 0
+	return cmd
+}
+
 // pickerSize is the window for a terminal: 80% of it, within bounds, big
 // enough for queries, history and live processes. It depends on the
 // terminal only, never on the rows.

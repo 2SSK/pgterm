@@ -22,6 +22,7 @@ import (
 	"github.com/2SSK/pgterm/internal/connect"
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/library"
+	"github.com/2SSK/pgterm/internal/secret"
 	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/tui"
 	"github.com/2SSK/pgterm/internal/workspace"
@@ -145,10 +146,14 @@ func label(t connect.Target, conn *db.DB) string {
 func connections(cfg config.Config) []tui.ConnectionInfo {
 	out := make([]tui.ConnectionInfo, 0, len(cfg.Connections))
 	for name, c := range cfg.Connections {
-		out = append(out, tui.ConnectionInfo{
-			Name: name, URL: c.URL, PasswordCommand: c.PasswordCommand,
+		info := tui.ConnectionInfo{
+			Name: name, URL: c.URL,
 			Detail: connect.Describe(c.URL), Default: name == cfg.Main.DefaultConnection,
-		})
+		}
+		if s := c.SSH; s != nil {
+			info.SSH = &tui.SSHInfo{Host: s.Host, Port: s.Port, User: s.User, Key: s.Key}
+		}
+		out = append(out, info)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
@@ -204,20 +209,44 @@ type connStore struct {
 	tabsDir string
 }
 
-func (s connStore) Save(old string, c tui.ConnectionInfo) ([]tui.ConnectionInfo, error) {
-	cfg, err := config.SaveConnection(s.path, old, c.Name, config.Connection{URL: c.URL, PasswordCommand: c.PasswordCommand})
+// Save writes the connection to config.toml, then moves its tabs and saved
+// password on a rename and saves a new password. After config.toml is
+// written, a failure is reported along with the connections.
+func (s connStore) Save(old string, c tui.ConnectionInfo, password *string) ([]tui.ConnectionInfo, error) {
+	conn := config.Connection{URL: c.URL}
+	if t := c.SSH; t != nil {
+		conn.SSH = &config.SSH{Host: t.Host, Port: t.Port, User: t.User, Key: t.Key}
+	}
+	cfg, err := config.SaveConnection(s.path, old, c.Name, conn)
 	if err != nil {
 		return nil, err
 	}
+	s.sw.SetConfig(cfg)
+	conns := connections(cfg)
 	if old != "" && old != c.Name {
 		from, to := workspace.Open(s.tabsDir, old).Path(), workspace.Open(s.tabsDir, c.Name).Path()
 		if err := os.Rename(from, to); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("saved, but its tabs were not moved: %w", err)
+			return conns, fmt.Errorf("saved, but its tabs were not moved: %w", err)
+		}
+		if err := secret.Rename(old, c.Name); err != nil {
+			return conns, fmt.Errorf("saved, but %w", err)
 		}
 	}
-	s.sw.SetConfig(cfg)
-	return connections(cfg), nil
+	switch {
+	case password == nil:
+	case *password == "":
+		if err := secret.Delete(c.Name); err != nil {
+			return conns, fmt.Errorf("saved, but could not %w", err)
+		}
+	default:
+		if err := secret.Set(c.Name, *password); err != nil {
+			return conns, fmt.Errorf("saved, but could not %w", err)
+		}
+	}
+	return conns, nil
 }
+
+func (connStore) Password(name string) (string, error) { return secret.Get(name) }
 
 func (s connStore) Delete(name string) ([]tui.ConnectionInfo, error) {
 	cfg, err := config.DeleteConnection(s.path, name)
@@ -225,5 +254,11 @@ func (s connStore) Delete(name string) ([]tui.ConnectionInfo, error) {
 		return nil, err
 	}
 	s.sw.SetConfig(cfg)
+	if err := os.Remove(workspace.Open(s.tabsDir, name).Path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return connections(cfg), fmt.Errorf("deleted, but its tabs were not removed: %w", err)
+	}
+	if err := secret.Delete(name); err != nil {
+		return connections(cfg), fmt.Errorf("deleted, but %w", err)
+	}
 	return connections(cfg), nil
 }

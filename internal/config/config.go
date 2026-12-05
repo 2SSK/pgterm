@@ -39,10 +39,21 @@ type Editor struct {
 }
 
 // Connection is a named database. The URL never holds a password: it comes
-// from PGPASSWORD, ~/.pgpass, PasswordCommand, or a prompt.
+// from PGPASSWORD, ~/.pgpass, the system keyring, or a prompt. SSL options
+// are libpq URL parameters (sslmode, sslrootcert, sslcert, sslkey).
 type Connection struct {
-	URL             string `toml:"url"`
-	PasswordCommand string `toml:"password_command"`
+	URL string `toml:"url"`
+	SSH *SSH   `toml:"ssh"`
+}
+
+// SSH is a tunnel through a bastion: pgterm connects to Host and reaches the
+// database's host and port from there. Authentication is the ssh-agent and
+// Key; the host key must be in ~/.ssh/known_hosts.
+type SSH struct {
+	Host string `toml:"host"`
+	Port int    `toml:"port"` // 0 means 22
+	User string `toml:"user"`
+	Key  string `toml:"key"` // private key file; ~ is the home directory
 }
 
 // Default is the configuration with no file.
@@ -121,7 +132,17 @@ func (c Connection) validate() error {
 		return errors.New("url is required")
 	}
 	if hasPassword(c.URL) {
-		return errors.New("url holds a password: use ~/.pgpass, PGPASSWORD or password_command instead, so this file is safe to share")
+		return errors.New("url holds a password: save it from the connection form (space c), or use ~/.pgpass or PGPASSWORD, so this file is safe to share")
+	}
+	if s := c.SSH; s != nil {
+		switch {
+		case s.Host == "":
+			return errors.New("ssh.host is required")
+		case s.User == "":
+			return errors.New("ssh.user is required")
+		case s.Port < 0 || s.Port > 65535:
+			return fmt.Errorf("ssh.port %d is not a port", s.Port)
+		}
 	}
 	return nil
 }
@@ -195,14 +216,23 @@ const Template = `# pgterm configuration.
 # number comment operator function type variable header read write error
 # keyword = "#bb9af7"
 
-# Named connections: start one with "pgterm <name>".
+# Named connections: start one with "pgterm <name>", or add, edit and
+# delete them in pgterm with space c.
 # The url holds no password. pgterm uses, in order: PGPASSWORD, ~/.pgpass,
-# password_command (its first line of output), then asks.
+# the one saved in the system keyring from the connection form, then asks.
+# SSL options go in the url: sslmode, sslrootcert, sslcert, sslkey.
+# An [connections.<name>.ssh] table tunnels through a bastion, using your
+# ssh-agent or key; the bastion's host key must be in ~/.ssh/known_hosts.
 #
 # [connections.local]
 # url = "postgres://me@localhost:5432/app"
 #
 # [connections.prod]
 # url = "postgres://app@db.internal:5432/app?sslmode=verify-full"
-# password_command = "pass show db/prod"
+#
+# [connections.prod.ssh]
+# host = "bastion.example.com"
+# port = 22
+# user = "me"
+# key = "~/.ssh/id_ed25519"
 `

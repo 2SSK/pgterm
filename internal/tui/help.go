@@ -20,6 +20,7 @@ var bindings = []binding{
 	{"Session", ":commit", "Commit the transaction", "In WRITE, the first statement opens a transaction; the bar shows TRANSACTION until you commit or roll back."},
 	{"Session", ":rollback", "Roll back the transaction", "The only way out of a FAILED TRANSACTION."},
 	{"Session", "space c", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
+	{"Session", "ctrl+r", "Show / hide the password", "In the connection form (space c, then ctrl+n or ctrl+e). The password is saved to the system keyring."},
 	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
 
 	{"Tabs", "ctrl+t", "New tab", "Also :tabnew [name]. Tabs are kept per connection."},

@@ -124,6 +124,7 @@ func writeAtomic(path string, data []byte) error {
 func findTable(lines []string, name string) (start, end int, ok bool) {
 	q := regexp.QuoteMeta(name)
 	header := regexp.MustCompile(`^\s*\[\s*connections\.(?:` + q + `|"` + q + `")\s*\]\s*(?:#.*)?$`)
+	sub := regexp.MustCompile(`^\s*\[\s*connections\.(?:` + q + `|"` + q + `")\.`) // its [connections.<name>.ssh]
 	start = -1
 	for i, l := range lines {
 		if header.MatchString(l) {
@@ -136,7 +137,7 @@ func findTable(lines []string, name string) (start, end int, ok bool) {
 	}
 	end = len(lines)
 	for i := start + 1; i < len(lines); i++ {
-		if strings.HasPrefix(strings.TrimSpace(lines[i]), "[") {
+		if strings.HasPrefix(strings.TrimSpace(lines[i]), "[") && !sub.MatchString(lines[i]) {
 			end = i
 			break
 		}
@@ -153,8 +154,15 @@ func findTable(lines []string, name string) (start, end int, ok bool) {
 
 func connectionTable(name string, c Connection) []string {
 	out := []string{"[connections." + name + "]", "url = " + tomlString(c.URL)}
-	if c.PasswordCommand != "" {
-		out = append(out, "password_command = "+tomlString(c.PasswordCommand))
+	if s := c.SSH; s != nil {
+		out = append(out, "", "[connections."+name+".ssh]", "host = "+tomlString(s.Host))
+		if s.Port != 0 {
+			out = append(out, fmt.Sprintf("port = %d", s.Port))
+		}
+		out = append(out, "user = "+tomlString(s.User))
+		if s.Key != "" {
+			out = append(out, "key = "+tomlString(s.Key))
+		}
 	}
 	return out
 }

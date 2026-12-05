@@ -3,13 +3,10 @@
 package connect
 
 import (
-	"bufio"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"net/url"
-	"os/exec"
 	"sort"
 	"strings"
 	"sync"
@@ -19,14 +16,15 @@ import (
 
 	"github.com/2SSK/pgterm/internal/config"
 	"github.com/2SSK/pgterm/internal/db"
+	"github.com/2SSK/pgterm/internal/secret"
 )
 
 // Target is the connection to open. Name is empty for a URL given on the
 // command line.
 type Target struct {
-	Name            string
-	URL             string
-	PasswordCommand string
+	Name string
+	URL  string
+	SSH  *config.SSH // a tunnel through a bastion; nil connects directly
 }
 
 // Resolve picks the connection for the command-line argument: a name from
@@ -52,7 +50,7 @@ func Resolve(cfg config.Config, path, arg string) (Target, error) {
 		}
 	}
 	if c, ok := cfg.Connections[arg]; ok {
-		return Target{Name: arg, URL: c.URL, PasswordCommand: c.PasswordCommand}, nil
+		return Target{Name: arg, URL: c.URL, SSH: c.SSH}, nil
 	}
 	if strings.Contains(arg, "://") || strings.Contains(arg, "=") {
 		return Target{URL: arg}, nil
@@ -63,11 +61,32 @@ func Resolve(cfg config.Config, path, arg string) (Target, error) {
 // Prompt asks for a password; label names the connection.
 type Prompt func(label string) (string, error)
 
-// Open connects. Passwords are tried in this order: whatever libpq's rules
-// give pgx (PGPASSWORD, then ~/.pgpass); else password_command; and, only
-// after the server rejects the password, a prompt.
+// Open connects, through the SSH tunnel when there is one. Passwords are
+// tried in this order: whatever libpq's rules give pgx (PGPASSWORD, then
+// ~/.pgpass); else the one saved in the keyring for a named connection;
+// and, only after the server rejects the password, a prompt.
 func Open(ctx context.Context, t Target, prompt Prompt) (*db.DB, error) {
-	return open(ctx, t, prompt, dial, libpqHasPassword)
+	return openVia(ctx, t, prompt, defaultKnownHosts())
+}
+
+func openVia(ctx context.Context, t Target, prompt Prompt, knownHosts string) (*db.DB, error) {
+	if t.SSH == nil {
+		return open(ctx, t, prompt, dial, libpqHasPassword, secret.Get)
+	}
+	client, err := tunnel(*t.SSH, knownHosts)
+	if err != nil {
+		return nil, err
+	}
+	via := func(ctx context.Context, url, password string) (*db.DB, error) {
+		ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+		defer cancel()
+		return db.Connect(ctx, url, db.WithPassword(password), db.WithDialer(client.DialContext), db.WithOnClose(client.Close))
+	}
+	conn, err := open(ctx, t, prompt, via, libpqHasPassword, secret.Get)
+	if err != nil {
+		_ = client.Close()
+	}
+	return conn, err
 }
 
 type dialFunc func(ctx context.Context, url, password string) (*db.DB, error)
@@ -92,14 +111,12 @@ func libpqHasPassword(url string) bool {
 	return err == nil && cfg.Password != ""
 }
 
-func open(ctx context.Context, t Target, prompt Prompt, dial dialFunc, hasPassword func(string) bool) (*db.DB, error) {
+func open(ctx context.Context, t Target, prompt Prompt, dial dialFunc, hasPassword func(string) bool, saved func(string) (string, error)) (*db.DB, error) {
 	password := ""
-	if t.PasswordCommand != "" && !hasPassword(t.URL) {
-		p, err := runPasswordCommand(ctx, t.PasswordCommand)
-		if err != nil {
-			return nil, err
-		}
-		password = p
+	if t.Name != "" && !hasPassword(t.URL) {
+		// A keyring that is missing or locked is not fatal: the other
+		// sources still apply.
+		password, _ = saved(t.Name)
 	}
 
 	conn, err := dial(ctx, t.URL, password)
@@ -125,24 +142,6 @@ func label(t Target) string {
 func passwordRejected(err error) bool {
 	var pgErr *pgconn.PgError
 	return errors.As(err, &pgErr) && pgErr.Code == "28P01"
-}
-
-// runPasswordCommand runs cmd with sh and returns the first line it prints.
-// Its output is never logged.
-func runPasswordCommand(ctx context.Context, cmd string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	defer cancel()
-	var stdout, stderr bytes.Buffer
-	c := exec.CommandContext(ctx, "sh", "-c", cmd)
-	c.Stdout, c.Stderr = &stdout, &stderr
-	if err := c.Run(); err != nil {
-		return "", fmt.Errorf("password_command failed: %w: %s", err, strings.TrimSpace(stderr.String()))
-	}
-	line, _, _ := bufio.NewReader(&stdout).ReadLine()
-	if len(line) == 0 {
-		return "", errors.New("password_command printed nothing")
-	}
-	return string(line), nil
 }
 
 // WithDatabase returns url pointing at another database on the same server,
@@ -174,7 +173,7 @@ func WithDatabase(dsn, dbname string) (string, error) {
 
 // Switcher opens other databases and connections for a running session.
 // Inside the TUI there is no terminal to prompt on, so passwords come only
-// from PGPASSWORD, ~/.pgpass and password_command.
+// from PGPASSWORD, ~/.pgpass and the keyring.
 type Switcher struct {
 	mu      sync.Mutex
 	cfg     config.Config
@@ -230,7 +229,7 @@ func (s *Switcher) Connection(ctx context.Context, name string) (*db.DB, Target,
 	if !ok {
 		return nil, Target{}, fmt.Errorf("no connection named %q in %s", name, s.path)
 	}
-	t := Target{Name: name, URL: c.URL, PasswordCommand: c.PasswordCommand}
+	t := Target{Name: name, URL: c.URL, SSH: c.SSH}
 	conn, err := Open(ctx, t, noPrompt)
 	if err != nil {
 		return nil, Target{}, withPasswordHint(err)
@@ -243,7 +242,7 @@ func (s *Switcher) Connection(ctx context.Context, name string) (*db.DB, Target,
 
 func withPasswordHint(err error) error {
 	if passwordRejected(err) {
-		return fmt.Errorf("%w (inside pgterm there is no prompt: use ~/.pgpass or password_command)", err)
+		return fmt.Errorf("%w (edit the connection to save its password)", err)
 	}
 	return err
 }

@@ -4,7 +4,6 @@ import (
 	"context"
 	"strings"
 
-	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 
@@ -22,8 +21,14 @@ type Switcher interface {
 // ConnectionStore adds, edits and deletes named connections in config.toml
 // and returns the connections as they are afterwards.
 type ConnectionStore interface {
-	Save(old string, c ConnectionInfo) ([]ConnectionInfo, error)
+	// Save writes c. password nil leaves the saved password as it is;
+	// pointing to "" forgets it; anything else saves it to the keyring. When
+	// the connection was saved but something after it failed, it returns
+	// the connections and the error.
+	Save(old string, c ConnectionInfo, password *string) ([]ConnectionInfo, error)
 	Delete(name string) ([]ConnectionInfo, error)
+	// Password is the one saved for a connection, "" when there is none.
+	Password(name string) (string, error)
 }
 
 // Session is a newly opened session. Store is set when switching to another
@@ -38,11 +43,19 @@ type Session struct {
 
 // ConnectionInfo is a named connection from config.toml.
 type ConnectionInfo struct {
-	Name            string
-	URL             string
-	PasswordCommand string
-	Detail          string // user@host:port/db, for the list
-	Default         bool
+	Name    string
+	URL     string
+	SSH     *SSHInfo // nil: no tunnel
+	Detail  string   // user@host:port/db, for the list
+	Default bool
+}
+
+// SSHInfo is the tunnel through a bastion. Port 0 means 22.
+type SSHInfo struct {
+	Host string
+	Port int
+	User string
+	Key  string
 }
 
 type switchedMsg struct {
@@ -75,15 +88,6 @@ type connWindow struct {
 	err      string
 }
 
-type connForm struct {
-	old    string // "" when adding
-	fields []textinput.Model
-	focus  int
-	err    string
-}
-
-var formLabels = []string{"name", "url", "password_command"}
-
 const (
 	connHint = "⏎ connect · ctrl+n new · ctrl+e edit · ctrl+x delete · tab databases"
 	dbHint   = "⏎ connect · tab connections"
@@ -100,20 +104,16 @@ func (m Model) currentDB() string {
 	return m.label[strings.LastIndex(m.label, "/")+1:]
 }
 
-func passwordSource(c ConnectionInfo) string {
-	if c.PasswordCommand != "" {
-		return "password from: " + c.PasswordCommand
-	}
-	return "password from PGPASSWORD or ~/.pgpass"
-}
-
 // connItems are the rows of the window's page: named connections, or every
 // database on this server, templates last.
 func (m Model) connItems() []pickItem {
 	var out []pickItem
 	if m.win.pick.page == 0 {
 		for _, c := range m.conns {
-			detail := c.URL + " · " + passwordSource(c)
+			detail := c.URL
+			if s := c.SSH; s != nil {
+				detail += " · through ssh " + s.User + "@" + s.Host
+			}
 			if c.Default {
 				detail += " · default"
 			}
@@ -237,72 +237,6 @@ func (m *Model) connKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-func (m *Model) openForm(old string, c ConnectionInfo) tea.Cmd {
-	if m.connStore == nil {
-		m.win.err = "Editing connections is not available."
-		return nil
-	}
-	f := &connForm{old: old}
-	values := []string{c.Name, c.URL, c.PasswordCommand}
-	placeholders := []string{"letters, digits, - and _", "postgres://user@host:5432/db (no password)", "optional, e.g. pass show db/prod"}
-	for i := range formLabels {
-		ti := textinput.New()
-		ti.Prompt = ""
-		ti.Placeholder = placeholders[i]
-		ti.SetVirtualCursor(false)
-		ti.SetValue(values[i])
-		f.fields = append(f.fields, ti)
-	}
-	m.win.form = f
-	return f.fields[0].Focus()
-}
-
-func (m *Model) formKey(k tea.KeyPressMsg) tea.Cmd {
-	f := m.win.form
-	move := func(d int) tea.Cmd {
-		f.fields[f.focus].Blur()
-		f.focus = (f.focus + d + len(f.fields)) % len(f.fields)
-		return f.fields[f.focus].Focus()
-	}
-	switch k.String() {
-	case "esc":
-		m.win.form = nil
-		return nil
-	case "tab", "down":
-		return move(1)
-	case "shift+tab", "up":
-		return move(-1)
-	case "enter", "ctrl+s":
-		return m.saveConnection()
-	}
-	var cmd tea.Cmd
-	f.fields[f.focus], cmd = f.fields[f.focus].Update(k)
-	f.err = ""
-	return cmd
-}
-
-func (m *Model) saveConnection() tea.Cmd {
-	f := m.win.form
-	c := ConnectionInfo{
-		Name:            strings.TrimSpace(f.fields[0].Value()),
-		URL:             strings.TrimSpace(f.fields[1].Value()),
-		PasswordCommand: strings.TrimSpace(f.fields[2].Value()),
-	}
-	if f.old != "" && f.old == m.connName && c.Name != f.old {
-		f.err = "You are connected to " + f.old + ": rename it while connected to another."
-		return nil
-	}
-	store, old := m.connStore, f.old
-	return func() tea.Msg {
-		conns, err := store.Save(old, c)
-		note := "Saved " + c.Name + " to config.toml."
-		if old == m.connName && old != "" {
-			note += " Changes apply the next time you connect."
-		}
-		return connsChangedMsg{conns: conns, selectName: c.Name, note: note, err: err}
-	}
-}
-
 func (m *Model) deleteConnection(name string) tea.Cmd {
 	store := m.connStore
 	return func() tea.Msg {
@@ -314,7 +248,7 @@ func (m *Model) deleteConnection(name string) tea.Cmd {
 // connsChanged applies a save or delete: the list reloads; a failed save
 // keeps the form open with the reason.
 func (m *Model) connsChanged(msg connsChangedMsg) {
-	if msg.err != nil {
+	if msg.err != nil && msg.conns == nil {
 		if m.win.form != nil {
 			m.win.form.err = msg.err.Error()
 		} else {
@@ -331,6 +265,9 @@ func (m *Model) connsChanged(msg connsChangedMsg) {
 		}
 	}
 	m.message = msg.note
+	if msg.err != nil {
+		m.message = m.st.err.Render(msg.err.Error())
+	}
 }
 
 // canSwitch refuses while the connection is busy or holds a transaction:
@@ -423,39 +360,6 @@ func (m Model) connBox() (box string, cx, cy int) {
 		p.hint = m.st.dim.Render(p.hint)
 	}
 	return m.st.pickerView(p, m.width, m.height), -1, 0
-}
-
-func (m Model) formBox(f *connForm) (box string, cx, cy int) {
-	w, h := pickerSize(m.width, m.height)
-	iw := w - 4
-	title := "New connection"
-	if f.old != "" {
-		title = "Edit " + f.old
-	}
-	const labelW = 18
-	var lines []string
-	fieldY := make([]int, len(f.fields))
-	for i, ti := range f.fields {
-		ti.SetWidth(max(iw-labelW-1, 10))
-		fieldY[i] = len(lines)
-		label := fit(formLabels[i], labelW, false)
-		if i == f.focus {
-			label = m.st.header.Render(label)
-		} else {
-			label = m.st.dim.Render(label)
-		}
-		lines = append(lines, label+" "+ti.View(), "")
-	}
-	lines = append(lines, m.st.dim.Render("No passwords here: ~/.pgpass, PGPASSWORD or password_command."))
-	if f.err != "" {
-		lines = append(lines, "", m.st.err.Render(f.err))
-	}
-	box = m.st.frame(w, h, m.st.header.Render(title), "", m.st.dim.Render("tab next · ⏎ save · esc back"), "", lines)
-	cx, cy = 2+labelW+1, 1+fieldY[f.focus]
-	if c := f.fields[f.focus].Cursor(); c != nil {
-		cx += c.X
-	}
-	return box, cx, cy
 }
 
 // centre places a window in the middle of the screen.

@@ -30,7 +30,7 @@ func TestFirstRunWritesTheTemplate(t *testing.T) {
 		t.Fatalf("the template must be a private file: %v %v", info, err)
 	}
 	data, _ := os.ReadFile(path)
-	for _, want := range []string{"[main]", "theme", "[editor]", "relative_number", "insert_escape", "[colors]", "[connections.", "password_command"} {
+	for _, want := range []string{"[main]", "theme", "[editor]", "relative_number", "insert_escape", "[colors]", "[connections.", "sslmode", ".ssh]", "known_hosts"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("template lacks %q", want)
 		}
@@ -62,7 +62,10 @@ url = "postgres://ssk@localhost:5432/testdb"
 
 [connections.prod]
 url = "postgres://app@db.internal/app"
-password_command = "pass show db/prod"
+
+[connections.prod.ssh]
+host = "bastion"
+user = "me"
 `))
 	if err != nil {
 		t.Fatal(err)
@@ -70,7 +73,7 @@ password_command = "pass show db/prod"
 	if cfg.Main.Theme != "terminal" || cfg.Main.NullString != "∅" || !cfg.Editor.RelativeNumber || cfg.Editor.InsertEscape != "jk" {
 		t.Errorf("cfg = %+v", cfg)
 	}
-	if cfg.Colors["keyword"] != "#ff0000" || len(cfg.Connections) != 2 || cfg.Connections["prod"].PasswordCommand != "pass show db/prod" {
+	if cfg.Colors["keyword"] != "#ff0000" || len(cfg.Connections) != 2 || cfg.Connections["prod"].SSH.Host != "bastion" {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }
@@ -87,7 +90,9 @@ func TestLoadRefuses(t *testing.T) {
 		{"insert_escape of one key", "[editor]\ninsert_escape = \"j\"\n", "insert_escape"},
 		{"unknown colour role", "[colors]\nkeywords = \"#fff000\"\n", `colour role "keywords"`},
 		{"bad colour", "[colors]\nkeyword = \"purple\"\n", `"purple"`},
-		{"connection without url", "[connections.x]\npassword_command = \"x\"\n", "connections.x: url is required"},
+		{"connection without url", "[connections.x]\n[connections.x.ssh]\nhost = \"b\"\n", "connections.x: url is required"},
+		{"ssh without user", "[connections.x]\nurl = \"postgres://h/d\"\n[connections.x.ssh]\nhost = \"b\"\n", "ssh.user is required"},
+		{"password_command is gone", "[connections.x]\nurl = \"postgres://h/d\"\npassword_command = \"x\"\n", "unknown key"},
 		{"password in the url", "[connections.x]\nurl = \"postgres://u:secret@h/db\"\n", "password"},
 		{"password in key=value form", "[connections.x]\nurl = \"host=h password=secret\"\n", "password"},
 		{"unknown default", "[main]\ndefault_connection = \"nope\"\n", `default_connection "nope"`},

@@ -323,6 +323,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case tea.PasteMsg:
 		switch {
+		case m.win.open && m.win.form != nil:
+			cmd = m.formPaste(msg)
+		case m.win.open:
+			cmd = m.win.pick.paste(msg)
+		case m.helpOpen:
+			cmd = m.help.paste(msg)
 		case m.cmdActive:
 			m.cmdline, cmd = m.cmdline.Update(msg)
 		case m.focus == paneEditor:
@@ -381,6 +387,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case connsChangedMsg:
 		m.connsChanged(msg)
+
+	case passwordLoadedMsg:
+		m.passwordLoaded(msg)
 
 	case querySavedMsg:
 		if msg.err != nil {
