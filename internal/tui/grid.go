@@ -15,18 +15,11 @@ import (
 // maxColWidth caps a column; longer values are cut with "…".
 const maxColWidth = 36
 
-var (
-	nullStyle   = lipgloss.NewStyle().Faint(true).Italic(true)
-	dimStyle    = lipgloss.NewStyle().Faint(true)
-	headerStyle = lipgloss.NewStyle().Bold(true)
-	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("1")).Bold(true)
-)
-
 // cell renders one value. SQL NULL is a dim word; an empty string stays blank;
 // a literal "NULL" string is plain text, so the three never look alike.
-func cell(v []byte) string {
+func (st styles) cell(v []byte) string {
 	if v == nil {
-		return nullStyle.Render("NULL")
+		return st.null.Render("NULL")
 	}
 	s := strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵", "\t", " ").Replace(string(v))
 	return ansi.Truncate(s, maxColWidth, "…")
@@ -34,7 +27,7 @@ func cell(v []byte) string {
 
 // colWidths sizes each column once per result, so widths stay put while the
 // user scrolls.
-func colWidths(res db.Result) []int {
+func (st styles) colWidths(res db.Result) []int {
 	w := make([]int, len(res.Columns))
 	for i, c := range res.Columns {
 		w[i] = min(ansi.StringWidth(c), maxColWidth)
@@ -42,7 +35,7 @@ func colWidths(res db.Result) []int {
 	for _, row := range res.Rows {
 		for i := range w {
 			if i < len(row) {
-				w[i] = max(w[i], ansi.StringWidth(cell(row[i])))
+				w[i] = max(w[i], ansi.StringWidth(st.cell(row[i])))
 			}
 		}
 	}
@@ -58,7 +51,7 @@ func visibleRows(h int) int {
 // grid draws rows [top, top+visible) of a result into at most height lines
 // of at most width cells. The last line states the row count, the time, and
 // which rows are shown when not all fit.
-func grid(res db.Result, widths []int, width, height, top int, elapsed time.Duration) string {
+func (st styles) grid(res db.Result, widths []int, width, height, top int, elapsed time.Duration) string {
 	n := visibleRows(height)
 	top = min(max(top, 0), len(res.Rows))
 	end := min(top+n, len(res.Rows))
@@ -68,7 +61,7 @@ func grid(res db.Result, widths []int, width, height, top int, elapsed time.Dura
 		row := make([]string, len(res.Columns))
 		for j := range res.Columns {
 			if j < len(r) {
-				row[j] = cell(r[j])
+				row[j] = st.cell(r[j])
 			}
 		}
 		rows = append(rows, row)
@@ -77,7 +70,7 @@ func grid(res db.Result, widths []int, width, height, top int, elapsed time.Dura
 	t := table.New().
 		Border(lipgloss.NormalBorder()).
 		BorderTop(false).BorderBottom(false).BorderLeft(false).BorderRight(false).
-		BorderStyle(dimStyle).
+		BorderStyle(st.border).
 		Headers(res.Columns...).
 		Rows(rows...).
 		StyleFunc(func(row, col int) lipgloss.Style {
@@ -86,7 +79,7 @@ func grid(res db.Result, widths []int, width, height, top int, elapsed time.Dura
 				s = s.Width(widths[col]).MaxWidth(widths[col])
 			}
 			if row == table.HeaderRow {
-				s = s.Inherit(headerStyle)
+				s = s.Inherit(st.header)
 			}
 			return s
 		})
@@ -103,5 +96,5 @@ func grid(res db.Result, widths []int, width, height, top int, elapsed time.Dura
 	if top > 0 || end < len(res.Rows) {
 		footer += fmt.Sprintf(" · rows %d–%d", top+1, end)
 	}
-	return strings.Join(append(lines, dimStyle.Render(footer)), "\n")
+	return strings.Join(append(lines, st.dim.Render(footer)), "\n")
 }

@@ -1,0 +1,55 @@
+package tui
+
+import (
+	"charm.land/lipgloss/v2"
+
+	"github.com/2SSK/pgterm/internal/editor"
+	"github.com/2SSK/pgterm/internal/theme"
+)
+
+// styles is every lipgloss style the screen uses, built once from a theme.
+type styles struct {
+	theme  theme.Theme
+	dim    lipgloss.Style
+	null   lipgloss.Style
+	header lipgloss.Style
+	border lipgloss.Style
+	err    lipgloss.Style
+
+	status lipgloss.Style // the bar's background and text
+	mode   lipgloss.Style // the mode block, background set per mode
+	read   lipgloss.Style
+	write  lipgloss.Style
+
+	tabCurrent lipgloss.Style
+	tabOther   lipgloss.Style
+
+	editor editor.Styles
+}
+
+func newStyles(t theme.Theme) styles {
+	status := lipgloss.NewStyle().Background(t.StatusBg).Foreground(t.StatusFg)
+	return styles{
+		theme:  t,
+		dim:    lipgloss.NewStyle().Foreground(t.Dim),
+		null:   lipgloss.NewStyle().Foreground(t.Dim).Italic(true),
+		header: lipgloss.NewStyle().Foreground(t.Header).Bold(true),
+		border: lipgloss.NewStyle().Foreground(t.Border),
+		err:    lipgloss.NewStyle().Foreground(t.Error).Bold(true),
+		status: status,
+		mode:   lipgloss.NewStyle().Foreground(t.ModeFg).Bold(true).Padding(0, 1),
+		read:   status.Foreground(t.Read).Padding(0, 1),
+		write:  status.Foreground(t.Write).Bold(true).Padding(0, 1),
+
+		tabCurrent: status.Foreground(t.Normal).Bold(true),
+		tabOther:   status.Foreground(t.Dim),
+		editor: editor.Styles{
+			LineNr:       lipgloss.NewStyle().Foreground(t.LineNr),
+			CursorLineNr: lipgloss.NewStyle().Foreground(t.CursorLineNr).Bold(true),
+			Current:      lipgloss.NewStyle().Bold(true),
+			Other:        lipgloss.NewStyle().Foreground(t.Dim),
+			Selection:    lipgloss.NewStyle().Background(t.Selection),
+			Flash:        lipgloss.NewStyle().Background(t.CursorLineNr).Foreground(t.ModeFg),
+		},
+	}
+}

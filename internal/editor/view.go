@@ -16,15 +16,32 @@ type Highlight struct {
 	DimOthers  bool
 }
 
-var (
-	numberStyle  = lipgloss.NewStyle().Faint(true)
-	currentStyle = lipgloss.NewStyle().Bold(true)
-	otherStyle   = lipgloss.NewStyle().Faint(true)
-	selStyle     = lipgloss.NewStyle().Reverse(true)
-)
+// Styles colours the editor.
+type Styles struct {
+	LineNr       lipgloss.Style
+	CursorLineNr lipgloss.Style
+	Current      lipgloss.Style // the statement that will run
+	Other        lipgloss.Style // statements that will not, and a blurred editor
+	Selection    lipgloss.Style
+	Flash        lipgloss.Style // just-yanked text
+}
+
+// DefaultStyles needs no colour support.
+func DefaultStyles() Styles {
+	return Styles{
+		LineNr:       lipgloss.NewStyle().Faint(true),
+		CursorLineNr: lipgloss.NewStyle().Bold(true),
+		Current:      lipgloss.NewStyle().Bold(true),
+		Other:        lipgloss.NewStyle().Faint(true),
+		Selection:    lipgloss.NewStyle().Reverse(true),
+		Flash:        lipgloss.NewStyle().Reverse(true),
+	}
+}
+
+func (e *Editor) SetStyles(s Styles) { e.styles = s }
 
 func (e Editor) gutter() int {
-	return max(3, len(fmt.Sprint(len(e.lines)))) + 1
+	return max(3, len(fmt.Sprint(len(e.buf.lines)))) + 1
 }
 
 func (e Editor) textWidth() int {
@@ -33,15 +50,16 @@ func (e Editor) textWidth() int {
 
 // scroll moves the viewport so the cursor stays visible.
 func (e *Editor) scroll() {
-	if e.row < e.top {
-		e.top = e.row
+	if e.cur.row < e.top {
+		e.top = e.cur.row
 	}
-	if e.row >= e.top+e.height {
-		e.top = e.row - e.height + 1
+	if e.cur.row >= e.top+e.height {
+		e.top = e.cur.row - e.height + 1
 	}
 	// Never leave blank rows below the text while lines above are hidden.
-	e.top = max(min(e.top, len(e.lines)-e.height), 0)
-	x := ansi.StringWidth(string(e.lines[e.row][:min(e.col, len(e.lines[e.row]))]))
+	e.top = max(min(e.top, len(e.buf.lines)-e.height), 0)
+
+	x := e.cursorX()
 	w := e.textWidth()
 	if x < e.left {
 		e.left = x
@@ -51,38 +69,44 @@ func (e *Editor) scroll() {
 	}
 }
 
+func (e Editor) cursorX() int {
+	l := e.buf.lines[e.cur.row]
+	return ansi.StringWidth(string(l[:min(e.cur.col, len(l))]))
+}
+
 // ScreenCursor returns the cursor's position inside the editor's area.
 func (e Editor) ScreenCursor() (x, y int) {
-	l := e.lines[e.row]
-	cx := ansi.StringWidth(string(l[:min(e.col, len(l))]))
-	return e.gutter() + cx - e.left, e.row - e.top
+	return e.gutter() + e.cursorX() - e.left, e.cur.row - e.top
 }
 
 // View draws exactly height lines of at most width cells.
 func (e Editor) View(h Highlight) string {
 	var (
-		out     = make([]string, 0, e.height)
-		g       = e.gutter()
-		w       = e.textWidth()
-		offset  = e.byteOffset(e.top, 0)
-		r1, c1  int
-		r2, c2  int
-		_, _, s = e.Selection()
+		out    = make([]string, 0, e.height)
+		g      = e.gutter()
+		w      = e.textWidth()
+		offset = e.buf.offset(pos{e.top, 0})
+		sel    span
+		hasSel = e.mode == Visual || e.mode == VisualLine
+		flash  = e.flashSpan()
 	)
-	if s {
-		r1, c1, r2, c2 = e.selBounds()
+	if hasSel {
+		sel = e.selection()
+		if sel.linewise {
+			sel = span{from: pos{sel.from.row, 0}, to: pos{sel.to.row, e.buf.lineLen(sel.to.row)}}
+		}
 	}
 
 	for row := e.top; row < e.top+e.height; row++ {
-		if row >= len(e.lines) {
+		if row >= len(e.buf.lines) {
 			out = append(out, "")
 			continue
 		}
 		num := fmt.Sprintf("%*d ", g-1, row+1)
-		if row == e.row && e.focused {
-			num = currentStyle.Render(num)
+		if row == e.cur.row && e.focused {
+			num = e.styles.CursorLineNr.Render(num)
 		} else {
-			num = numberStyle.Render(num)
+			num = e.styles.LineNr.Render(num)
 		}
 
 		var b strings.Builder
@@ -100,8 +124,9 @@ func (e Editor) View(h Highlight) string {
 			run = run[:0]
 		}
 
-		for col, r := range e.lines[row] {
-			st := e.styleAt(h, offset, s && inSel(row, col, r1, c1, r2, c2))
+		for col, r := range e.buf.lines[row] {
+			p := pos{row, col}
+			st := e.styleAt(h, offset, hasSel && inSpan(p, sel), e.flashOn && inSpan(p, flash))
 			if st != runStyle {
 				flush()
 				runStyle = st
@@ -112,35 +137,39 @@ func (e Editor) View(h Highlight) string {
 		flush()
 		offset++ // the newline
 
-		line := ansi.Cut(b.String(), e.left, e.left+w)
-		out = append(out, num+line)
+		out = append(out, num+ansi.Cut(b.String(), e.left, e.left+w))
 	}
 	return strings.Join(out, "\n")
 }
 
-func (e Editor) styleAt(h Highlight, offset int, selected bool) *lipgloss.Style {
+// flashSpan is the yank flash as a charwise range.
+func (e Editor) flashSpan() span {
+	if !e.flash.linewise {
+		return e.flash
+	}
+	last := min(e.flash.to.row, e.buf.lastRow())
+	return span{from: pos{e.flash.from.row, 0}, to: pos{last, e.buf.lineLen(last)}}
+}
+
+func (e *Editor) styleAt(h Highlight, offset int, selected, flashed bool) *lipgloss.Style {
 	switch {
+	case flashed:
+		return &e.styles.Flash
 	case selected:
-		return &selStyle
+		return &e.styles.Selection
 	case !e.focused:
-		return &otherStyle
+		return &e.styles.Other
 	case !h.On:
 		return nil
 	case offset >= h.Start && offset < h.End:
-		return &currentStyle
+		return &e.styles.Current
 	case h.DimOthers:
-		return &otherStyle
+		return &e.styles.Other
 	default:
 		return nil
 	}
 }
 
-func inSel(row, col, r1, c1, r2, c2 int) bool {
-	if row < r1 || row > r2 {
-		return false
-	}
-	if row == r1 && col < c1 {
-		return false
-	}
-	return row != r2 || col < c2
+func inSpan(p pos, s span) bool {
+	return !p.before(s.from) && p.before(s.to)
 }

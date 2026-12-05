@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/2SSK/pgterm/internal/db"
@@ -70,7 +71,7 @@ func typeKeys(t *testing.T, m Model, s string) Model {
 func withSQL(f *fakeDB, sql string) Model {
 	m := New(f, "u@h:5432/app")
 	m, _ = updateNoT(m, tea.WindowSizeMsg{Width: 80, Height: 30})
-	m.ed.SetValue(sql)
+	m.tab().ed.SetValue(sql)
 	return m
 }
 
@@ -119,8 +120,8 @@ func TestRunKeys(t *testing.T) {
 			if f.query != "SELECT 1" {
 				t.Errorf("query = %q, want SELECT 1", f.query)
 			}
-			if m.ed.Value() != "SELECT 1" {
-				t.Errorf("run key changed the editor to %q", m.ed.Value())
+			if m.tab().ed.Value() != "SELECT 1" {
+				t.Errorf("run key changed the editor to %q", m.tab().ed.Value())
 			}
 		})
 	}
@@ -182,20 +183,20 @@ func TestQueryDone(t *testing.T) {
 		m.running = true
 		res := db.Result{Columns: []string{"n"}, Rows: [][][]byte{{[]byte("1")}}, Tag: "SELECT 1"}
 
-		m, _ = update(t, m, queryDoneMsg{result: res})
-		if m.running || m.result.Tag != "SELECT 1" || m.err != nil {
-			t.Errorf("running=%v result=%+v err=%v", m.running, m.result, m.err)
+		m, _ = update(t, m, queryDoneMsg{tab: m.tab().id, result: res})
+		if m.running || m.tab().result.Tag != "SELECT 1" || m.tab().err != nil {
+			t.Errorf("running=%v result=%+v err=%v", m.running, m.tab().result, m.tab().err)
 		}
 	})
 
 	t.Run("error replaces the old result and the next run works", func(t *testing.T) {
 		m := withSQL(&fakeDB{}, "SELECT 1")
-		m.result = db.Result{Tag: "SELECT 1"}
+		m.tab().result = db.Result{Tag: "SELECT 1"}
 		m.running = true
 
-		m, _ = update(t, m, queryDoneMsg{err: &pgconn.PgError{Code: "42P01"}})
-		if m.running || m.err == nil || m.result.Tag != "" {
-			t.Fatalf("running=%v err=%v result=%+v", m.running, m.err, m.result)
+		m, _ = update(t, m, queryDoneMsg{tab: m.tab().id, err: &pgconn.PgError{Code: "42P01"}})
+		if m.running || m.tab().err == nil || m.tab().result.Tag != "" {
+			t.Fatalf("running=%v err=%v result=%+v", m.running, m.tab().err, m.tab().result)
 		}
 		if _, cmd := update(t, m, ctrlEnter); cmd == nil {
 			t.Fatal("want the session usable after an error")
@@ -203,7 +204,7 @@ func TestQueryDone(t *testing.T) {
 	})
 
 	t.Run("read-only refusal says so", func(t *testing.T) {
-		m, _ := update(t, withSQL(&fakeDB{}, ""), queryDoneMsg{err: &pgconn.PgError{Code: "25006"}})
+		m, _ := update(t, withSQL(&fakeDB{}, ""), queryDoneMsg{tab: 1, err: &pgconn.PgError{Code: "25006"}})
 		if !strings.Contains(m.message, "read-only") {
 			t.Errorf("message = %q", m.message)
 		}
@@ -214,8 +215,8 @@ func TestEditorKeysOnlyEdit(t *testing.T) {
 	m := withSQL(&fakeDB{}, "")
 	m = typeKeys(t, m, "iq select 1")
 	m, cmd := update(t, m, enter)
-	if m.running || m.ed.Value() != "q select 1\n" {
-		t.Fatalf("running=%v value=%q", m.running, m.ed.Value())
+	if m.running || m.tab().ed.Value() != "q select 1\n" {
+		t.Fatalf("running=%v value=%q", m.running, m.tab().ed.Value())
 	}
 	if cmd != nil {
 		if _, quit := cmd().(tea.QuitMsg); quit {
@@ -226,8 +227,8 @@ func TestEditorKeysOnlyEdit(t *testing.T) {
 
 func TestPaste(t *testing.T) {
 	m, _ := update(t, withSQL(&fakeDB{}, ""), tea.PasteMsg{Content: "select 1;\nselect 2;"})
-	if m.ed.Value() != "select 1;\nselect 2;" {
-		t.Errorf("value = %q", m.ed.Value())
+	if m.tab().ed.Value() != "select 1;\nselect 2;" {
+		t.Errorf("value = %q", m.tab().ed.Value())
 	}
 }
 
@@ -247,28 +248,28 @@ func TestPanes(t *testing.T) {
 		rows[i] = [][]byte{[]byte("v")}
 	}
 	m := withSQL(&fakeDB{}, "select 1")
-	m, _ = update(t, m, queryDoneMsg{result: db.Result{Columns: []string{"c"}, Rows: rows}})
+	m, _ = update(t, m, queryDoneMsg{tab: m.tab().id, result: db.Result{Columns: []string{"c"}, Rows: rows}})
 
 	m, _ = update(t, m, ctrlJ)
 	if m.focus != paneOutput {
 		t.Fatal("ctrl+j must focus the output")
 	}
 	m, _ = update(t, m, char('j'), char('j'))
-	if m.outTop != 2 {
-		t.Errorf("outTop = %d after jj, want 2", m.outTop)
+	if m.tab().outTop != 2 {
+		t.Errorf("outTop = %d after jj, want 2", m.tab().outTop)
 	}
 	m, _ = update(t, m, char('G'))
 	_, out := m.split()
-	if want := 100 - visibleRows(out); m.outTop != want {
-		t.Errorf("outTop = %d after G, want %d", m.outTop, want)
+	if want := 100 - visibleRows(out); m.tab().outTop != want {
+		t.Errorf("outTop = %d after G, want %d", m.tab().outTop, want)
 	}
 	m, _ = update(t, m, char('g'), char('g'))
-	if m.outTop != 0 {
-		t.Errorf("outTop = %d after gg, want 0", m.outTop)
+	if m.tab().outTop != 0 {
+		t.Errorf("outTop = %d after gg, want 0", m.tab().outTop)
 	}
 	m, _ = update(t, m, char('k'))
-	if m.outTop != 0 {
-		t.Errorf("scrolling above the top must clamp, got %d", m.outTop)
+	if m.tab().outTop != 0 {
+		t.Errorf("scrolling above the top must clamp, got %d", m.tab().outTop)
 	}
 
 	m, _ = update(t, m, char('f'))
@@ -281,7 +282,7 @@ func TestPanes(t *testing.T) {
 	}
 
 	m, _ = update(t, m, ctrlJ, char('x'))
-	if m.ed.Value() != "select 1" {
+	if m.tab().ed.Value() != "select 1" {
 		t.Error("keys in the output must not edit the SQL")
 	}
 	m, _ = update(t, m, ctrlK)
@@ -291,16 +292,16 @@ func TestPanes(t *testing.T) {
 }
 
 func TestWindowSize(t *testing.T) {
-	m, _ := update(t, New(&fakeDB{}, "x"), tea.WindowSizeMsg{Width: 100, Height: 43})
+	m, _ := update(t, New(&fakeDB{}, "x"), tea.WindowSizeMsg{Width: 100, Height: 42})
 	editorRows, output := m.split()
 	if editorRows+output != 40 {
-		t.Errorf("editor %d + output %d, want 40 (three lines of chrome)", editorRows, output)
+		t.Errorf("editor %d + output %d, want 40 (two lines of chrome)", editorRows, output)
 	}
 	if editorRows != 28 {
 		t.Errorf("editor = %d rows, want 28 (70%% of 40)", editorRows)
 	}
-	if lines := strings.Count(m.View().Content, "\n") + 1; lines != 43 {
-		t.Errorf("view has %d lines, want 43", lines)
+	if lines := strings.Count(m.View().Content, "\n") + 1; lines != 42 {
+		t.Errorf("view has %d lines, want 42", lines)
 	}
 }
 
@@ -314,15 +315,15 @@ func TestHint(t *testing.T) {
 	if !strings.Contains(m.hint(), "ctrl+enter") {
 		t.Errorf("with key disambiguation, hint = %q, want ctrl+enter", m.hint())
 	}
-	if m.ed.Mode() != editor.Insert {
+	if m.tab().ed.Mode() != editor.Insert {
 		t.Fatal("setup: want insert mode")
 	}
 }
 
 func TestCursorShape(t *testing.T) {
 	m := withSQL(&fakeDB{}, "abc")
-	if c := m.View().Cursor; c == nil || c.Shape != tea.CursorBlock || c.Y != 1 {
-		t.Fatalf("normal mode: want a block cursor on screen row 1, got %+v", c)
+	if c := m.View().Cursor; c == nil || c.Shape != tea.CursorBlock || c.Y != 0 {
+		t.Fatalf("normal mode: want a block cursor on screen row 0, got %+v", c)
 	}
 	m, _ = update(t, m, char('A'))
 	if c := m.View().Cursor; c == nil || c.Shape != tea.CursorBar {
@@ -337,19 +338,200 @@ func TestCursorShape(t *testing.T) {
 func TestOutputText(t *testing.T) {
 	tests := []struct {
 		name string
-		m    Model
+		set  func(m *Model)
 		want string
 	}{
-		{"server error shows SQLSTATE", Model{err: &pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: "relation \"x\" does not exist"}}, `ERROR 42P01 relation "x" does not exist`},
-		{"other error", Model{err: errors.New("conn closed")}, "conn closed"},
-		{"no rows shows the command tag", Model{result: db.Result{Tag: "SET"}}, "SET"},
-		{"running", Model{running: true}, "running"},
+		{"server error shows SQLSTATE", func(m *Model) {
+			m.tab().err = &pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: "relation \"x\" does not exist"}
+		}, `ERROR 42P01 relation "x" does not exist`},
+		{"other error", func(m *Model) { m.tab().err = errors.New("conn closed") }, "conn closed"},
+		{"no rows shows the command tag", func(m *Model) { m.tab().result = db.Result{Tag: "SET"} }, "SET"},
+		{"running", func(m *Model) { m.running, m.runningTab = true, m.tab().id }, "running"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := tt.m.output(80, 10); !strings.Contains(got, tt.want) {
+			m := New(&fakeDB{}, "x")
+			tt.set(&m)
+			if got := m.output(80, 10); !strings.Contains(got, tt.want) {
 				t.Errorf("output %q does not contain %q", got, tt.want)
 			}
 		})
+	}
+}
+
+func TestStatusLine(t *testing.T) {
+	m := withSQL(&fakeDB{}, "select 1")
+	line := ansi.Strip(m.statusLine())
+	if w := ansi.StringWidth(m.statusLine()); w != 80 {
+		t.Errorf("status bar is %d cells wide, want the full 80", w)
+	}
+	for _, want := range []string{"NORMAL", "u@h:5432/app", "READ"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("status bar %q lacks %q", line, want)
+		}
+	}
+	m, _ = update(t, m, char('i'))
+	if !strings.Contains(ansi.Strip(m.statusLine()), "INSERT") {
+		t.Error("status bar must show INSERT")
+	}
+	m, _ = update(t, m, esc, ctrlJ)
+	if !strings.Contains(ansi.Strip(m.statusLine()), "OUTPUT") {
+		t.Error("status bar must show OUTPUT when the output has focus")
+	}
+
+	narrow, _ := update(t, m, tea.WindowSizeMsg{Width: 20, Height: 10})
+	if w := ansi.StringWidth(narrow.statusLine()); w > 20 {
+		t.Errorf("narrow status bar is %d cells, want at most 20", w)
+	}
+}
+
+func ex(t *testing.T, m Model, line string) (Model, tea.Cmd) {
+	t.Helper()
+	m = typeKeys(t, m, ":"+line)
+	return update(t, m, enter)
+}
+
+func TestTabs(t *testing.T) {
+	m := withSQL(&fakeDB{}, "select 1")
+	m, _ = ex(t, m, "tabnew")
+	if len(m.tabs) != 2 || m.cur != 1 || m.tab().ed.Value() != "" {
+		t.Fatalf("tabs=%d cur=%d value=%q, want a new empty second tab", len(m.tabs), m.cur, m.tab().ed.Value())
+	}
+	m = typeKeys(t, m, "iselect 2")
+	m, _ = update(t, m, esc)
+
+	m = typeKeys(t, m, "gt")
+	if m.cur != 0 || m.tab().ed.Value() != "select 1" {
+		t.Fatalf("gt: cur=%d value=%q", m.cur, m.tab().ed.Value())
+	}
+	m = typeKeys(t, m, "gT")
+	if m.cur != 1 {
+		t.Fatalf("gT wraps to the last tab, cur=%d", m.cur)
+	}
+	m = typeKeys(t, m, "1gt")
+	if m.cur != 0 {
+		t.Fatalf("1gt: cur=%d", m.cur)
+	}
+
+	m, _ = ex(t, m, "tabc")
+	if len(m.tabs) != 1 || m.tab().ed.Value() != "select 2" {
+		t.Fatalf("tabc closed the wrong tab: %d left, value %q", len(m.tabs), m.tab().ed.Value())
+	}
+	m, _ = ex(t, m, "tabclose")
+	if len(m.tabs) != 1 || !strings.Contains(m.message, "last tab") {
+		t.Fatalf("closing the last tab must be refused, message %q", m.message)
+	}
+}
+
+func TestResultsBelongToTheirTab(t *testing.T) {
+	f := &fakeDB{result: db.Result{Tag: "SELECT 7"}}
+	m := withSQL(f, "select 7")
+	m, cmd := update(t, m, ctrlR)
+	d := done(t, cmd)
+
+	m, _ = ex(t, m, "tabnew") // the result arrives after switching tabs
+	m, _ = update(t, m, d)
+	if m.tab().result.Tag != "" {
+		t.Error("the result must not land in the new tab")
+	}
+	if m.tabs[0].result.Tag != "SELECT 7" {
+		t.Errorf("first tab result = %q", m.tabs[0].result.Tag)
+	}
+}
+
+func TestOneQueryAcrossTabs(t *testing.T) {
+	m := withSQL(&fakeDB{}, "select 1")
+	m, _ = update(t, m, ctrlR)
+	m, _ = ex(t, m, "tabnew")
+	m = typeKeys(t, m, "iselect 2")
+	m, cmd := update(t, m, ctrlR)
+	if cmd != nil || !strings.Contains(m.message, "another tab") {
+		t.Fatalf("a second query must wait, message %q", m.message)
+	}
+	m = typeKeys(t, m, "")
+	m, _ = update(t, m, esc)
+	m, _ = ex(t, m, "tabp")
+	m, _ = ex(t, m, "tabc")
+	if len(m.tabs) != 2 || !strings.Contains(m.message, "running") {
+		t.Fatalf("closing the running tab must be refused, message %q", m.message)
+	}
+}
+
+func TestCommandLine(t *testing.T) {
+	t.Run("unknown command", func(t *testing.T) {
+		m, _ := ex(t, withSQL(&fakeDB{}, ""), "frobnicate")
+		if !strings.Contains(ansi.Strip(m.message), "Not a command: frobnicate") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+	t.Run(":q quits", func(t *testing.T) {
+		_, cmd := ex(t, withSQL(&fakeDB{}, ""), "q")
+		if cmd == nil {
+			t.Fatal("want tea.Quit")
+		}
+		if _, ok := cmd().(tea.QuitMsg); !ok {
+			t.Fatal("want tea.Quit")
+		}
+	})
+	t.Run("esc cancels", func(t *testing.T) {
+		m := typeKeys(t, withSQL(&fakeDB{}, ""), ":tabnew")
+		m, _ = update(t, m, esc)
+		if m.cmdActive || len(m.tabs) != 1 {
+			t.Fatalf("cmdActive=%v tabs=%d", m.cmdActive, len(m.tabs))
+		}
+	})
+	t.Run("backspace on an empty line leaves", func(t *testing.T) {
+		m := typeKeys(t, withSQL(&fakeDB{}, ""), ":")
+		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+		if m.cmdActive {
+			t.Fatal("still in the command line")
+		}
+	})
+	t.Run("keys go to the command line, not the editor", func(t *testing.T) {
+		m := typeKeys(t, withSQL(&fakeDB{}, "abc"), ":dd")
+		if m.tab().ed.Value() != "abc" {
+			t.Fatalf("editor changed to %q", m.tab().ed.Value())
+		}
+		if !strings.Contains(ansi.Strip(m.statusLine()), "COMMAND") {
+			t.Error("status bar must say COMMAND")
+		}
+	})
+	t.Run("from visual mode", func(t *testing.T) {
+		m := typeKeys(t, withSQL(&fakeDB{}, "abc"), "v:")
+		if !m.cmdActive || m.tab().ed.Mode() != editor.Normal {
+			t.Fatalf("cmdActive=%v mode=%v", m.cmdActive, m.tab().ed.Mode())
+		}
+	})
+}
+
+func TestYankFlashEnds(t *testing.T) {
+	m := typeKeys(t, withSQL(&fakeDB{}, "abc"), "y")
+	m, cmd := update(t, m, char('y'))
+	if cmd == nil {
+		t.Fatal("a yank must schedule the end of its flash")
+	}
+	msg, ok := cmd().(flashEndMsg)
+	if !ok {
+		t.Fatalf("got %T, want flashEndMsg", cmd())
+	}
+	flashing := m.tab().ed.View(editor.Highlight{})
+	m, _ = update(t, m, msg)
+	if m.tab().ed.View(editor.Highlight{}) == flashing {
+		t.Error("the flash must end")
+	}
+}
+
+func TestPendingInStatusBar(t *testing.T) {
+	m := typeKeys(t, withSQL(&fakeDB{}, "abc"), "2d")
+	if !strings.Contains(ansi.Strip(m.statusLine()), "2d") {
+		t.Errorf("status bar %q must show the half-typed command", ansi.Strip(m.statusLine()))
+	}
+}
+
+func TestCommandLineCursor(t *testing.T) {
+	m := typeKeys(t, withSQL(&fakeDB{}, ""), ":tab")
+	c := m.View().Cursor
+	if c == nil || c.Y != 29 || c.X != 4 {
+		t.Fatalf("cursor = %+v, want the real cursor after \":tab\" on the last line (4,29)", c)
 	}
 }
