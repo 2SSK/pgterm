@@ -8,20 +8,21 @@ import (
 	"testing"
 
 	"github.com/2SSK/pgterm/internal/config"
+	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/exitcode"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
 type fakeDB struct {
-	rows     [][][]byte
+	result     db.Result
 	queryErr error
 	query    string
 	closed   bool
 }
 
-func (f *fakeDB) Query(ctx context.Context, sql string) ([][][]byte, error) {
+func (f *fakeDB) Query(ctx context.Context, sql string) (db.Result, error) {
 	f.query = sql
-	return f.rows, f.queryErr
+	return f.result, f.queryErr
 }
 
 func (f *fakeDB) Close(ctx context.Context) error {
@@ -48,7 +49,12 @@ func TestRun(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 
 			fake := &fakeDB{
-				rows:     [][][]byte{{[]byte("1")}},
+				result: db.Result{
+					Columns: []string{"n"},
+					Rows: [][][]byte{
+						{[]byte("1")},
+					},
+				},
 				queryErr: tt.err,
 			}
 

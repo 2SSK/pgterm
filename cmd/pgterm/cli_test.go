@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/2SSK/pgterm/internal/config"
+	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/exitcode"
 )
 
@@ -98,7 +99,12 @@ func TestRunCLI(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 
 			fake := &fakeDB{
-				rows: [][][]byte{{[]byte("1")}},
+				result: db.Result{
+					Columns: []string{"n"},
+					Rows: [][][]byte{
+						{[]byte("1")},
+					},
+				},
 			}
 
 			loadConfig := func() (config.Config, error) {

@@ -10,6 +10,11 @@ type DB struct {
 	conn *pgconn.PgConn
 }
 
+type Result struct {
+	Columns []string
+	Rows    [][][]byte
+}
+
 func Connect(ctx context.Context, dsn string) (*DB, error) {
 	conn, err := pgconn.Connect(ctx, dsn)
 	if err != nil {
