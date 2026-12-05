@@ -151,6 +151,9 @@ These are targets, not measurements.
 | – | `Ctrl+c`: layer 1 quits; from layer 3 it cancels a running query and behaves like `:q` when idle | Decided |
 | – | Layer 1 connects read-only (`default_transaction_read_only=on`) | Decided |
 | – | Two config files: `config.yaml`, `connections.yaml` | Decided |
+| – | Tabs are the workspace (always kept, per connection); saved queries are the library (one `.sql` file each, global). The tab dot means "not saved as a query, or changed since" (Beekeeper's model) | Decided |
+| – | Output keys: arrows and `hjkl`; vim modes only in the editor. NULL stays a dim `NULL`. `Ctrl+W` closes a tab | Decided |
+| – | SQL highlighting: chroma v3 (MIT). Formatting: dimitri/sqlfmt (PostgreSQL licence, pure Go), output checked against the input | Decided |
 | – | Editor: pgterm's own vim grammar in `internal/editor`; no embedded vim or neovim | Decided |
 | – | Name `pgterm`, Apache-2.0, PostgreSQL 15–19 | Decided earlier |
 
