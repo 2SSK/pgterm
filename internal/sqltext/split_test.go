@@ -41,6 +41,10 @@ func TestSplit(t *testing.T) {
 		{"dollar inside identifier is not a quote", "select a$b; select 2", []string{"select a$b;", "select 2"}},
 		{"unterminated string swallows the rest", "select 'abc; select 2", []string{"select 'abc; select 2"}},
 		{"comment before statement belongs to it", "-- count\nselect 1;", []string{"-- count\nselect 1;"}},
+		{"a meta-command ends at the newline", "\\dt\nselect 1;", []string{"\\dt", "select 1;"}},
+		{"a meta-command with an argument", "select 1;\n  \\d orders \n\\l", []string{"select 1;", "\\d orders", "\\l"}},
+		{"a backslash inside a statement is not a meta-command", "select '\\dt', 1;", []string{"select '\\dt', 1;"}},
+		{"a meta-command at the end of the buffer", "\\x", []string{"\\x"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

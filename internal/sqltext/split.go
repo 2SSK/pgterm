@@ -1,4 +1,6 @@
 // Package sqltext finds statement boundaries in SQL text without parsing it.
+// A line starting with a backslash is a psql meta-command, a statement of
+// its own up to the newline.
 //
 // It understands only what can hide a semicolon: single-quoted strings
 // (including E” escapes), double-quoted identifiers, dollar quotes, line
@@ -39,6 +41,17 @@ func Split(src string) []Statement {
 	for i := 0; i < len(src); i++ {
 		c := src[i]
 		switch {
+		case c == '\\' && !hasCode:
+			// A psql meta-command (\dt, \d name) is a statement of its own
+			// that ends at the newline, as in psql.
+			end := skipTo(src, i, "\n")
+			stmt := Statement{Start: i, End: end}
+			for stmt.End > stmt.Start && isSpace(src[stmt.End-1]) {
+				stmt.End--
+			}
+			out = append(out, stmt)
+			segStart = end
+			i = end - 1
 		case c == ';':
 			emit(i + 1)
 			segStart = i + 1

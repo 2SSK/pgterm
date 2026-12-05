@@ -19,6 +19,7 @@ import (
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/editor"
 	"github.com/2SSK/pgterm/internal/library"
+	"github.com/2SSK/pgterm/internal/meta"
 	"github.com/2SSK/pgterm/internal/sqltext"
 	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/workspace"
@@ -871,6 +872,32 @@ func (m Model) target() (sql string, statements int) {
 	return value[st.Start:st.End], 1
 }
 
+// metaCommand turns a psql backslash line into its catalog query. done
+// means it was handled here (a display toggle or an error) and nothing runs.
+func (m *Model) metaCommand(sql string, statements int) (query string, isMeta, done bool) {
+	if !strings.HasPrefix(strings.TrimSpace(sql), `\`) && !strings.Contains(sql, "\n\\") {
+		return sql, false, false
+	}
+	if statements > 1 {
+		m.message = m.st.err.Render("A meta-command runs on its own: put the cursor on it, without a selection.")
+		return "", true, true
+	}
+	cmd, err := meta.Parse(sql)
+	switch {
+	case err != nil:
+		m.message = m.st.err.Render(err.Error())
+		return "", true, true
+	case cmd.Record:
+		m.record = !m.record
+		m.message = "Record view off."
+		if m.record {
+			m.message = "Record view on: one row at a time. \\x again for the sheet."
+		}
+		return "", true, true
+	}
+	return cmd.SQL, true, false
+}
+
 // run starts the target SQL off the event loop. One connection means one
 // query at a time, across all tabs.
 func (m *Model) run() tea.Cmd {
@@ -884,6 +911,10 @@ func (m *Model) run() tea.Cmd {
 	if n == 0 {
 		return nil
 	}
+	sql, isMeta, done := m.metaCommand(sql, n)
+	if done {
+		return nil
+	}
 	// Q1: VACUUM and friends cannot run in a transaction block, so they never
 	// get pgterm's BEGIN and are refused while one is open.
 	noTx := n == 1 && sqltext.NoTransaction(sql)
@@ -893,7 +924,7 @@ func (m *Model) run() tea.Cmd {
 	}
 	// D1: in write mode the first statement opens a transaction, unless the
 	// SQL manages transactions itself.
-	begin := m.write && m.tx == db.TxIdle && !noTx && !sqltext.TransactionControl(sql)
+	begin := m.write && m.tx == db.TxIdle && !noTx && !isMeta && !sqltext.TransactionControl(sql)
 
 	m.running, m.runningTab = true, m.tab().id
 	m.started = time.Now()

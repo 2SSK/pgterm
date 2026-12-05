@@ -1277,3 +1277,50 @@ func TestOptions(t *testing.T) {
 		t.Error("new tabs get insert_escape too")
 	}
 }
+
+func TestMetaCommands(t *testing.T) {
+	f := &fakeDB{result: db.Result{Columns: []string{"Name"}, Rows: [][][]byte{{[]byte("t")}}}}
+	m := withSQL(f, "\\dt\nselect 1;")
+	_, cmd := update(t, m, ctrlR)
+	done(t, cmd)
+	if !strings.Contains(f.query, "pg_class") || !strings.Contains(f.query, "('r', 'p')") {
+		t.Fatalf("\\dt runs its catalog query, got %q", f.query)
+	}
+
+	t.Run("no BEGIN in write mode", func(t *testing.T) {
+		f := &fakeDB{}
+		m := control(t, withSQL(f, "\\l"), "rw")
+		f.log = nil
+		runSQL(t, m)
+		if strings.Join(f.log, ",") != "Query" {
+			t.Errorf("log = %v", f.log)
+		}
+	})
+
+	t.Run("\\x toggles the record view", func(t *testing.T) {
+		m, cmd := update(t, withSQL(&fakeDB{}, "\\x"), ctrlR)
+		if cmd != nil || !m.record || !strings.Contains(m.message, "Record view on") {
+			t.Fatalf("record=%v message=%q", m.record, m.message)
+		}
+		m, _ = update(t, m, ctrlR)
+		if m.record {
+			t.Error("\\x again turns it off")
+		}
+	})
+
+	t.Run("errors are messages", func(t *testing.T) {
+		m, cmd := update(t, withSQL(&fakeDB{}, "\\zz"), ctrlR)
+		if cmd != nil || !strings.Contains(ansi.Strip(m.message), "not supported") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+
+	t.Run("not inside a multi-statement selection", func(t *testing.T) {
+		f := &fakeDB{}
+		m := withSQL(f, "select 1;\n\\dt")
+		m, cmd := update(t, m, char('V'), char('j'), ctrlR)
+		if cmd != nil || f.calls != 0 || !strings.Contains(ansi.Strip(m.message), "on its own") {
+			t.Errorf("calls=%d message=%q", f.calls, m.message)
+		}
+	})
+}
