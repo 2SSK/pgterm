@@ -2,16 +2,12 @@ package db
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 )
 
 func TestQuery(t *testing.T) {
-	dsn := os.Getenv("PGTERM_DSN")
-	if dsn == "" {
-		t.Skip("PGTERM_DSN not set")
-	}
+	dsn := requireDSN(t)
 
 	ctx, cancel := context.WithTimeout(
 		context.Background(),

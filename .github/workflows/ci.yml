@@ -1,0 +1,46 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  ci:
+    runs-on: ubuntu-24.04
+
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: pgterm
+          POSTGRES_PASSWORD: pgterm
+          POSTGRES_DB: pgterm_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U pgterm -d pgterm_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      PGTERM_DSN: postgres://pgterm:pgterm@localhost:5432/pgterm_test?sslmode=disable
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Format
+        run: gofmt -l .
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -v -race ./...
+
+      - name: Build
+        run: go build ./cmd/pgterm

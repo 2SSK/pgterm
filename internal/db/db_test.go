@@ -7,11 +7,21 @@ import (
 	"time"
 )
 
-func TestConnect(t *testing.T) {
+func requireDSN(t *testing.T) string {
+	t.Helper()
 	dsn := os.Getenv("PGTERM_DSN")
 	if dsn == "" {
+		if os.Getenv("CI") == "true" {
+			t.Fatal("PGTERM_DSN must be set in CI")
+		}
 		t.Skip("PGTERM_DSN not set")
 	}
+
+	return dsn
+}
+
+func TestConnect(t *testing.T) {
+	dsn := requireDSN(t)
 
 	tests := []struct {
 		name    string
