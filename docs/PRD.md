@@ -136,7 +136,7 @@ These are targets, not measurements.
 
 | # | Question | Status |
 |---|---|---|
-| D1 | Every query in a transaction: reads too, or only from the first write? | **OPEN** · Recommendation: the transaction follows the mode. READ runs autocommit (the server refuses writes anyway, so there is nothing to commit and no lock is held); WRITE opens a transaction at the first statement. No SQL classification needed |
+| D1 | Every query in a transaction: reads too, or only from the first write? | **Decided** (layer 3): the transaction follows the mode. READ runs autocommit (the server refuses writes anyway, so there is nothing to commit and no lock is held); WRITE opens a transaction at the first statement. No SQL classification needed |
 | D2 | Runbook: steps only from the file, or extra steps typed mid-runbook? | **OPEN** · Recommendation: file only; the log then matches a reviewable file |
 | D3 | Runbook: can a check step block commit (`-- expect: 0 rows`)? | **OPEN** · Recommendation: not in the first runbook version; the commit dialog lists every step's command tag. Add once real runbooks show which checks recur |
 | D4 | Runbook CSV loading (`-- load:` via pgconn `CopyFrom`) in the first version? | **OPEN** · Recommendation: a separate sub-layer after the core runbook works; the demo's example depends on it, so decide when the runbook gate opens (layer 11) |

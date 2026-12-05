@@ -157,8 +157,8 @@ Never log passwords, DSNs, SQL text, parameters, PK values, cell values, or erro
 
 | # | Question | Needed before |
 |---|---|---|
-| Q1 | How do `VACUUM` / `CONCURRENTLY` / `ALTER SYSTEM` run with transactions by default? | Layer 3 |
-| Q2 | Is `COMMIT` inside SQL text refused on prod, or a documented gap? | Layer 3 |
+| Q1 | How do `VACUUM` / `CONCURRENTLY` / `ALTER SYSTEM` run with transactions by default? | **Decided:** never wrapped in pgterm's BEGIN; refused while a transaction is open (`sqltext.NoTransaction`) |
+| Q2 | Is `COMMIT` inside SQL text refused on prod, or a documented gap? | **Decided:** documented guardrail gap. pgterm follows the server's `TxStatus`, so typed `BEGIN`/`COMMIT` never desync the header; statements that manage transactions get no BEGIN of their own |
 | Q3 | Editor with several statements: what runs? | **Decided:** the statement under the cursor (highlighted), or the visual selection |
 | Q4 | Live queries on a separate connection? | Layer 8 |
 | Q5 | Does `c`/`K` need write mode or a typed prod confirmation? | Layer 8 |
