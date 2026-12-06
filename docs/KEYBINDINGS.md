@@ -198,6 +198,21 @@ Normal mode is where keys are commands; insert mode is where they type.
 | `w b e` | Word motions (also `W` `B` `E`) |
 | `x r ~ J` | Delete a character, replace one, toggle case, join lines (also `X` `D` `C` `s` `S` `Y`) |
 
+### Completion
+
+In insert mode a list opens at the cursor as you type a word, or after a
+dot: tables after `FROM`/`JOIN`, the statement's columns after `SELECT`,
+`WHERE`, `ON`, `SET`, a table's columns after its alias and a dot
+(`o.`), a schema's tables after `schema.`, keywords elsewhere.
+
+| Key | Does |
+|---|---|
+| `ctrl+j` `ctrl+k` | Next / previous (also `↓` `↑`, `ctrl+n` `ctrl+p`) |
+| `⏎` `tab` | Accept |
+| `ctrl+e` | Hide it for this word (then `⏎` is a new line again) |
+| `ctrl+space` | Open it with nothing typed |
+| `esc` | Close it and leave insert mode |
+
 Motions, all with counts (`3j`, `2w`): `h` `j` `k` `l`, `w` `b` `e` `W` `B` `E`,
 `0` `^` `$`, `gg` `G`, `f` `t` `F` `T` with `;` `,` to repeat.
 

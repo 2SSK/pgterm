@@ -3,7 +3,7 @@
 Why pgterm works the way it does: each decision, the reason, and what was
 rejected. Keys are in [KEYBINDINGS.md](KEYBINDINGS.md), every option in
 [config.example.toml](config.example.toml), the files pgterm writes in
-[§15](#15-files-on-disk).
+[§16](#16-files-on-disk).
 
 How decisions are made ([AGENTS.md](../AGENTS.md)): the simplest thing that
 fully works; grow in layers, each one working before the next; lean on
@@ -719,7 +719,43 @@ is sent.
 session ended) or `unknown` (the connection was lost during `COMMIT`); no
 `end` line also means unknown.
 
-## 15. Files on disk
+## 15. Completion
+
+pgcli's kind of completion, built in, rather than a language server.
+
+- **Why not an LSP.** Supabase's Postgres Language Server adds syntax and
+  type errors, but it is a separate binary that needs its own database
+  connection, so pgterm would have to hand it credentials, and its docs
+  recommend a local database (it prepares statements for type checking).
+  That does not fit SSH-tunnelled production connections. pgcli's approach
+  needs only the catalog.
+- **The catalog** (`db.Catalog`): every relation the user may use with its
+  columns and types, every function name, and the search path, read from
+  `pg_catalog` (never `pg_toast` or other sessions' temp schemas), with
+  names in the server's `quote_ident` form so an inserted name is always
+  valid. It is read on a **second session**, as live queries are, so it
+  never runs inside the user's transaction or waits behind their query. It
+  is read at start, after a switch, and again after DDL (`CREATE`,
+  `ALTER`, `DROP`, …) once it is visible: at once outside a transaction,
+  at its end inside one.
+- **What fits at the cursor** (`internal/complete`): a small lexer that
+  knows strings, quoted names, dollar quotes and comments (nothing is
+  offered inside them), the statement around the cursor, and the tables it
+  names after `FROM`, `JOIN`, `UPDATE`, `INTO` with their aliases, even
+  when written after the cursor. The word before decides: tables and
+  schemas after `FROM`/`JOIN`; the statement's columns and functions after
+  `SELECT`, `WHERE`, `ON`, `SET`, an operator or `(`; a comma looks back
+  to its clause; `alias.` gives that table's columns, `schema.` that
+  schema's relations; keywords elsewhere, in the case being typed. Matches
+  starting with the typed text come first, then those containing it; the
+  server's own objects (`pg_catalog`) only by prefix, since they are many.
+  The lexer is fuzzed.
+- **The list** opens by itself in insert mode, with blink.cmp's keys as in
+  the author's Neovim: `ctrl+j`/`ctrl+k` move, `⏎` or `tab` accepts,
+  `ctrl+e` hides it for the word. Accepting is part of the insert, so one
+  `u` takes it back with the rest.
+
+## 16. Files on disk
 
 `<config>` is `$XDG_CONFIG_HOME/pgterm`, else `~/.config/pgterm`; `<state>`
 is `$XDG_STATE_HOME/pgterm`, else `~/.local/state/pgterm`. Folders pgterm
@@ -737,7 +773,7 @@ sensitive data.
 | The system keyring (service `pgterm`) | Saved passwords, one per connection |
 | Exports (`:export`, `\copy … to`) | Where you name them; written to a temporary file and renamed; never replace a file unless `:export!` |
 
-## 16. Not yet, or not at all
+## 17. Not yet, or not at all
 
 - **Not yet:** `-- expect:` checks in runbooks; then hardening and release.
 - **Not at all:** embedding vim or psql, a schema designer, charts, plugins,
