@@ -5,6 +5,8 @@ import (
 	"os"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgconn"
 )
 
 func requireDSN(t *testing.T) string {
@@ -58,5 +60,23 @@ func TestConnect(t *testing.T) {
 				defer func() { _ = conn.Close(context.Background()) }()
 			}
 		})
+	}
+}
+
+func TestWithPasswordEmptyKeepsLibpqs(t *testing.T) {
+	t.Setenv("PGPASSWORD", "from-env")
+	o := options{}
+	cfg, err := pgconn.ParseConfig("postgres://u@h/db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o.cfg = cfg
+	WithPassword("")(&o)
+	if o.cfg.Password != "from-env" {
+		t.Errorf("an empty password must not wipe PGPASSWORD's: %q", o.cfg.Password)
+	}
+	WithPassword("typed")(&o)
+	if o.cfg.Password != "typed" {
+		t.Errorf("a given password wins: %q", o.cfg.Password)
 	}
 }

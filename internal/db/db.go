@@ -43,8 +43,15 @@ type options struct {
 }
 
 // WithPassword supplies a password the DSN, PGPASSWORD and ~/.pgpass did not.
+//
+// An empty password changes nothing, so the one libpq's rules found
+// (PGPASSWORD, ~/.pgpass) stays: callers pass "" when they have none.
 func WithPassword(password string) Option {
-	return func(o *options) { o.cfg.Password = password }
+	return func(o *options) {
+		if password != "" {
+			o.cfg.Password = password
+		}
+	}
 }
 
 // WithDialer connects through dial, e.g. an SSH tunnel. Host names are not

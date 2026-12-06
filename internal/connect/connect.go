@@ -101,9 +101,6 @@ const dialTimeout = 10 * time.Second
 func dial(ctx context.Context, url, password string) (*db.DB, error) {
 	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
-	if password == "" {
-		return db.Connect(ctx, url)
-	}
 	return db.Connect(ctx, url, db.WithPassword(password))
 }
 
