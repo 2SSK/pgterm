@@ -41,7 +41,7 @@ var bindings = []binding{
 	{"Results", "ctrl+j", "Go to the results", "ctrl+k or esc goes back to the editor."},
 	{"Results", "hjkl", "Move between cells", "Also the arrows, 0 $ gg G, ctrl+d ctrl+u."},
 	{"Results", "⏎", "Open the cell", "The whole value; JSON indented."},
-	{"Results", "e", "Edit the cell", "Writes an UPDATE into the edits tab, never runs it: read it, :rw, ⏎, then :commit. Only when the result proves the row: one table, its whole primary key in the result. ctrl+n in the edit box sets NULL."},
+	{"Results", "e", "Edit the cell", "Writes an UPDATE into the edits tab, never runs it: read it, :rw, ⏎, then :commit. Only when the result proves the row: one table, its whole primary key in the result. ctrl+n in the edit box sets NULL. On a jsonb cell, pick one key first: it is changed with jsonb_set (ctrl+x removes it), so other keys changed meanwhile are kept."},
 	{"Results", "x", "Record view", ""},
 	{"Results", "y", "Copy the cell", "To the terminal clipboard (OSC 52)."},
 	{"Results", "f", "Full-size results", ""},

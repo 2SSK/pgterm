@@ -108,3 +108,108 @@ func TestLive(t *testing.T) {
 		}
 	})
 }
+
+// TestLiveJSON runs jsonb_set and #- on a real server: other keys changed
+// meanwhile are kept, the same key changed meanwhile is not overwritten.
+func TestLiveJSON(t *testing.T) {
+	dsn := os.Getenv("PGTERM_DSN")
+	if dsn == "" {
+		t.Skip("PGTERM_DSN not set")
+	}
+	ctx := context.Background()
+	conn, err := db.Connect(ctx, dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close(ctx) }()
+	must := func(sql string) db.Result {
+		t.Helper()
+		res, err := conn.Query(ctx, sql, 0)
+		if err != nil {
+			t.Fatalf("%s: %v", sql, err)
+		}
+		return res
+	}
+	if err := conn.SetWrite(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	must("BEGIN")
+	defer func() { _ = conn.Rollback(ctx) }()
+	must(`CREATE TEMP TABLE docs (id int PRIMARY KEY, meta jsonb)`)
+	must(`INSERT INTO docs VALUES (1, '{"channel": "web", "tags": ["a", "b"], "ship": {"city": "Pune"}, "odd,key\"": 1, "n": 1.50}')`)
+
+	read := func() db.Result { t.Helper(); return must(`SELECT id, meta FROM docs`) }
+	res := read()
+	tables, err := conn.Tables(ctx, []uint32{res.Sources[0].Table})
+	if err != nil {
+		t.Fatal(err)
+	}
+	target, err := Check(res, tables, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodeAt := func(res db.Result, show string) Node {
+		t.Helper()
+		nodes, err := Nodes(res.Rows[0][1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, n := range nodes {
+			if n.Path.Show() == show {
+				return n
+			}
+		}
+		t.Fatalf("no %s in %s", show, res.Rows[0][1])
+		return Node{}
+	}
+	get := func(expr string) string {
+		t.Helper()
+		return string(must(`SELECT ` + expr + ` FROM docs`).Rows[0][0])
+	}
+
+	// Loaded before someone else changes another key.
+	seen := read()
+	must(`UPDATE docs SET meta = jsonb_set(meta, '{n}', '2')`) // someone else, meanwhile
+	ch := nodeAt(seen, "channel")
+	sql, _ := JSONSet(target, seen.Rows[0], ch.Path, ch.Value, JSONValue("app"))
+	if tag := must(sql).Tag; tag != "UPDATE 1" {
+		t.Fatalf("%s → %s", sql, tag)
+	}
+	if get(`meta->>'channel'`) != "app" || get(`meta->>'n'`) != "2" {
+		t.Errorf("the key is set and the other change is kept: %s", get(`meta`))
+	}
+
+	for _, tc := range []struct{ show, value, check, want string }{
+		{"ship.city", "Mumbai", `meta #>> '{ship,city}'`, "Mumbai"},
+		{"tags[1]", `{"x": 1}`, `meta #> '{tags,1}'`, `{"x": 1}`},
+		{`odd,key"`, "7", `meta->'odd,key"'`, "7"},
+	} {
+		res := read()
+		n := nodeAt(res, tc.show)
+		sql, _ := JSONSet(target, res.Rows[0], n.Path, n.Value, JSONValue(tc.value))
+		if tag := must(sql).Tag; tag != "UPDATE 1" {
+			t.Fatalf("%s → %s", sql, tag)
+		}
+		if got := get(tc.check); got != tc.want {
+			t.Errorf("%s: got %s, want %s", tc.show, got, tc.want)
+		}
+	}
+
+	t.Run("the same key changed meanwhile is not overwritten", func(t *testing.T) {
+		seen := read()
+		must(`UPDATE docs SET meta = jsonb_set(meta, '{channel}', '"store"')`)
+		ch := nodeAt(seen, "channel")
+		sql, _ := JSONSet(target, seen.Rows[0], ch.Path, ch.Value, JSONValue("mine"))
+		if tag := must(sql).Tag; tag != "UPDATE 0" || get(`meta->>'channel'`) != "store" {
+			t.Errorf("%s → %s, channel %s", sql, tag, get(`meta->>'channel'`))
+		}
+	})
+	t.Run("delete a key", func(t *testing.T) {
+		res := read()
+		n := nodeAt(res, "tags[0]")
+		sql, _ := JSONDelete(target, res.Rows[0], n.Path, n.Value)
+		if tag := must(sql).Tag; tag != "UPDATE 1" || get(`meta->'tags'`) != `[{"x": 1}]` {
+			t.Errorf("%s → %s, tags %s", sql, tag, get(`meta->'tags'`))
+		}
+	})
+}

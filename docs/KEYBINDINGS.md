@@ -133,6 +133,12 @@ The bottom line always shows the selected cell in full.
 `ctrl+n` sets NULL, `esc` cancels. Then: read it, `:rw` (or `space w`), `⏎`
 runs it inside a transaction, `:commit` or `:rollback`.
 
+On a `jsonb` cell, `e` first opens a picker of every key and element
+(`channel`, `tags[1]`, `ship.city`, …) and `(whole value)`: `⏎` edits the
+chosen one (type JSON; plain text becomes a string; `ctrl+n` sets JSON
+`null`), `ctrl+x` removes it. The `UPDATE` uses `jsonb_set` or `#-`, so the
+rest of the document stays as it is in the database.
+
 A cell is editable only when the result proves its row: the column comes
 straight from a table (not a view or an expression), and the result holds
 that table's whole primary key, each column once. Otherwise pgterm says why.

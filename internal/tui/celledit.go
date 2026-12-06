@@ -23,7 +23,24 @@ type cellEdit struct {
 	label  string // table.column · key for the title
 	input  textinput.Model
 	null   bool // set the cell to NULL
+	// For one key of a jsonb value: its path and the JSON it had. nil
+	// edits the whole value.
+	path edit.Path
+	old  string
 }
+
+// jsonPicker chooses which place of a jsonb value to edit (e on a jsonb
+// cell): the whole value, or one key or element.
+type jsonPicker struct {
+	target edit.Target
+	row    [][]byte
+	label  string
+	nodes  []edit.Node
+	pick   picker
+}
+
+// wholeValue is the picker item that edits the whole jsonb value.
+const wholeValue = "*"
 
 // editCheckedMsg ends the catalog lookup that proves a cell editable.
 type editCheckedMsg struct {
@@ -89,18 +106,82 @@ func (m *Model) editChecked(msg editCheckedMsg) tea.Cmd {
 	for i, k := range msg.target.Keys {
 		keys[i] = k.Name + " " + string(row[k.Col])
 	}
+	label := msg.target.Table + "." + msg.target.Column + " · " + strings.Join(keys, ", ")
+	if msg.cur.col < len(t.result.Types) && t.result.Types[msg.cur.col] == "jsonb" && row[msg.target.Col] != nil {
+		if nodes, err := edit.Nodes(row[msg.target.Col]); err == nil && len(nodes) > 0 {
+			return m.openJSONPicker(msg.target, row, label, nodes)
+		}
+	}
+	return m.openCellEdit(msg.target, row, label, nil, string(row[msg.target.Col]), row[msg.target.Col] == nil)
+}
+
+// openCellEdit opens the edit box on a value: the cell's, or one place of
+// a jsonb value (path).
+func (m *Model) openCellEdit(target edit.Target, row [][]byte, label string, path edit.Path, value string, null bool) tea.Cmd {
 	ti := textinput.New()
 	ti.Prompt = ""
 	ti.SetVirtualCursor(false)
 	ti.Placeholder = "NULL"
-	value := row[msg.target.Col]
-	ti.SetValue(string(value))
-	ti.CursorEnd()
-	m.cedit = &cellEdit{
-		target: msg.target, row: row, input: ti, null: value == nil,
-		label: msg.target.Table + "." + msg.target.Column + " · " + strings.Join(keys, ", "),
+	if path != nil {
+		ti.Placeholder = "a JSON value; plain text becomes a string"
+		label += " · " + path.Show()
 	}
+	ti.SetValue(value)
+	ti.CursorEnd()
+	m.cedit = &cellEdit{target: target, row: row, input: ti, null: null, label: label, path: path, old: value}
 	return m.cedit.input.Focus()
+}
+
+func (m *Model) openJSONPicker(target edit.Target, row [][]byte, label string, nodes []edit.Node) tea.Cmd {
+	p := newPicker("⏎ edit · ctrl+x remove · esc cancel", "Edit jsonb · "+label)
+	p.details = true
+	// The whole-value row describes itself rather than repeating the
+	// document, which would match every filter.
+	items := []pickItem{{id: wholeValue, label: "(whole value)", note: "replace the whole document", detail: "Edit the whole value as one JSON text."}}
+	for i, n := range nodes {
+		items = append(items, pickItem{id: fmt.Sprint(i), label: n.Path.Show(), note: n.Value, detail: n.Path.Show() + " = " + n.Value})
+	}
+	m.jpick = &jsonPicker{target: target, row: row, label: label, nodes: nodes, pick: p}
+	return m.jpick.pick.open(items)
+}
+
+func (m *Model) jsonPickerKey(k tea.KeyPressMsg) tea.Cmd {
+	j := m.jpick
+	if cmd, used := j.pick.key(k); used {
+		return cmd
+	}
+	it, ok := j.pick.selected()
+	switch k.String() {
+	case "esc", "ctrl+c":
+		m.jpick = nil
+	case "enter":
+		if !ok {
+			return nil
+		}
+		m.jpick = nil
+		if it.id == wholeValue {
+			return m.openCellEdit(j.target, j.row, j.label, nil, string(j.row[j.target.Col]), false)
+		}
+		var i int
+		_, _ = fmt.Sscan(it.id, &i)
+		n := j.nodes[i]
+		return m.openCellEdit(j.target, j.row, j.label, n.Path, n.Value, false)
+	case "ctrl+x":
+		if !ok || it.id == wholeValue {
+			return nil
+		}
+		var i int
+		_, _ = fmt.Sscan(it.id, &i)
+		n := j.nodes[i]
+		sql, err := edit.JSONDelete(j.target, j.row, n.Path, n.Value)
+		m.jpick = nil
+		if err != nil {
+			m.message = m.st.err.Render(err.Error())
+			return nil
+		}
+		m.writeEdit(sql)
+	}
+	return nil
 }
 
 func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
@@ -110,6 +191,11 @@ func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
 		m.cedit = nil
 		return nil
 	case "ctrl+n":
+		if c.path != nil { // inside a document, null is JSON's
+			c.input.SetValue("null")
+			c.input.CursorEnd()
+			return nil
+		}
 		c.null = !c.null
 		return nil
 	case "enter":
@@ -117,7 +203,15 @@ func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
 		if !c.null {
 			value = []byte(c.input.Value())
 		}
-		sql, err := edit.Update(c.target, c.row, value)
+		var (
+			sql string
+			err error
+		)
+		if c.path != nil {
+			sql, err = edit.JSONSet(c.target, c.row, c.path, c.old, edit.JSONValue(c.input.Value()))
+		} else {
+			sql, err = edit.Update(c.target, c.row, value)
+		}
 		switch {
 		case errors.Is(err, edit.ErrUnchanged):
 			m.cedit = nil

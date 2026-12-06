@@ -78,7 +78,7 @@ func (f *fakeDB) PID() int { return 4242 }
 // fakeDB's catalog: table 100 is public.orders (id primary key, status).
 func (f *fakeDB) Tables(context.Context, []uint32) (map[uint32]db.Table, error) {
 	return map[uint32]db.Table{100: {Name: "public.orders", Kind: 'r', Key: []int16{1},
-		Columns: map[int16]db.Column{1: {Name: "id"}, 2: {Name: "status"}}}}, nil
+		Columns: map[int16]db.Column{1: {Name: "id"}, 2: {Name: "status"}, 3: {Name: "meta"}}}}, nil
 }
 
 func (f *fakeDB) Cancel(context.Context) error { f.log = append(f.log, "Cancel"); return nil }
@@ -2636,6 +2636,78 @@ func TestCellEdit(t *testing.T) {
 		m, _ = update(t, m, done(t, cmd))
 		if !strings.Contains(m.message, "UPDATE 3: an edit should change 1 row") {
 			t.Errorf("message = %q", m.message)
+		}
+	})
+}
+
+func TestJSONEdit(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	f := &fakeDB{result: db.Result{Columns: []string{"id", "meta"}, Types: []string{"int4", "jsonb"},
+		Sources: []db.Source{{Table: 100, Column: 1}, {Table: 100, Column: 3}},
+		Rows:    [][][]byte{{[]byte("7"), []byte(`{"channel": "web", "tags": ["a", "b"]}`)}}}}
+	m := withSQL(f, "select id, meta from orders")
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 120, Height: 30})
+	m, cmd := update(t, m, ctrlR)
+	m, _ = update(t, m, done(t, cmd))
+	m, _ = update(t, m, ctrlJ, char('l'))
+
+	open := func(t *testing.T, m Model) Model {
+		t.Helper()
+		m, cmd := update(t, m, char('e'))
+		m = apply(t, m, cmd)
+		if m.jpick == nil {
+			t.Fatalf("e on a jsonb cell opens the key picker: %q", m.message)
+		}
+		return m
+	}
+	m = open(t, m)
+	p := m.jpick.pick
+	box := ansi.Strip(m.st.pickerView(p, m.width, m.height))
+	for _, want := range []string{"Edit jsonb · public.orders.meta · id 7", "(whole value)", "channel", `"web"`, "tags[1]", "ctrl+x remove"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("picker lacks %q:\n%s", want, box)
+		}
+	}
+
+	m = typeKeys(t, m, "channel")
+	m, _ = update(t, m, enter)
+	if m.cedit == nil || m.cedit.input.Value() != `"web"` || !strings.Contains(m.cedit.label, "· channel") {
+		t.Fatalf("enter edits that key: %+v", m.cedit)
+	}
+	m, _ = update(t, m, ctrl('u')) // clear the line
+	m = typeKeys(t, m, "app")
+	m, _ = update(t, m, enter)
+	if v := m.tab().ed.Value(); !strings.Contains(v, `SET meta = jsonb_set(meta, ARRAY['channel'], '"app"'::jsonb)`) ||
+		!strings.Contains(v, `meta #> ARRAY['channel'] IS NOT DISTINCT FROM '"web"'::jsonb;`) {
+		t.Errorf("edits tab:\n%s", v)
+	}
+
+	t.Run("ctrl+x removes a key", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('t'))
+		m, _ = update(t, m, ctrlJ, char('l'))
+		m = open(t, m)
+		m = typeKeys(t, m, "tags[0]")
+		m, _ = update(t, m, ctrl('x'))
+		if v := m.tab().ed.Value(); !strings.Contains(v, "SET meta = meta #- ARRAY['tags', '0']") {
+			t.Errorf("edits tab:\n%s", v)
+		}
+	})
+	t.Run("the whole value is still one choice", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('t'))
+		m, _ = update(t, m, ctrlJ, char('l'))
+		m = open(t, m)
+		m, _ = update(t, m, enter) // (whole value) is first
+		if m.cedit == nil || m.cedit.path != nil || !strings.Contains(m.cedit.input.Value(), `"channel"`) {
+			t.Errorf("whole value: %+v", m.cedit)
+		}
+	})
+	t.Run("esc cancels", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('t'))
+		m, _ = update(t, m, ctrlJ, char('l'))
+		m = open(t, m)
+		m, _ = update(t, m, esc)
+		if m.jpick != nil {
+			t.Error("closed")
 		}
 	})
 }

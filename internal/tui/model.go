@@ -154,6 +154,7 @@ type Model struct {
 	hwin      listWindow      // history
 	act       activityWindow  // live queries
 	cedit     *cellEdit       // the edit window, when open
+	jpick     *jsonPicker     // which place of a jsonb value to edit
 	hist      recorder        // nil: history is off
 	hentries  []history.Entry // what the history window lists
 	runSQL    string          // the text of the run in progress, for history
@@ -347,6 +348,8 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		case m.cedit != nil:
 			m.cedit.null = false
 			m.cedit.input, cmd = m.cedit.input.Update(msg)
+		case m.jpick != nil:
+			cmd = m.jpick.pick.paste(msg)
 		case m.win.open && m.win.form != nil:
 			cmd = m.formPaste(msg)
 		case m.win.open:
@@ -490,6 +493,9 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.cedit != nil {
 		return m.cellEditKey(k)
+	}
+	if m.jpick != nil {
+		return m.jsonPickerKey(k)
 	}
 	if m.win.open {
 		return m.connKey(k)
@@ -1374,6 +1380,11 @@ func (m Model) View() tea.View {
 	}
 	if m.ask != nil {
 		overlay(m.askBox())
+	}
+	if m.jpick != nil {
+		p := m.jpick.pick
+		p.hint = m.st.dim.Render(p.hint)
+		overlay(m.st.pickerView(p, m.width, m.height), -1, 0)
 	}
 	if m.cedit != nil {
 		overlay(m.cellEditBox())

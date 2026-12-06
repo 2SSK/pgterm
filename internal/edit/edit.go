@@ -117,10 +117,21 @@ func Update(t Target, row [][]byte, value []byte) (string, error) {
 		b.WriteString("ONLY ")
 	}
 	b.WriteString(t.Table + "\n   SET " + t.Column + " = " + literal(value) + "\n")
+	if err := writeKeys(&b, t, row); err != nil {
+		return "", err
+	}
+	// ::text compares the value as the server printed it, which works for
+	// every type, json included (json has no equality operator).
+	b.WriteString("   AND " + t.Column + "::text IS NOT DISTINCT FROM " + literal(old) + ";")
+	return b.String(), nil
+}
+
+// writeKeys writes the WHERE on the row's primary key.
+func writeKeys(b *strings.Builder, t Target, row [][]byte) error {
 	for i, k := range t.Keys {
 		v := row[k.Col]
 		if v == nil {
-			return "", fmt.Errorf("this row has no %s row (its key %s is NULL): nothing to edit", t.Table, k.Name)
+			return fmt.Errorf("this row has no %s row (its key %s is NULL): nothing to edit", t.Table, k.Name)
 		}
 		if i == 0 {
 			b.WriteString(" WHERE ")
@@ -129,10 +140,7 @@ func Update(t Target, row [][]byte, value []byte) (string, error) {
 		}
 		b.WriteString(k.Name + " = " + literal(v) + "\n")
 	}
-	// ::text compares the value as the server printed it, which works for
-	// every type, json included (json has no equality operator).
-	b.WriteString("   AND " + t.Column + "::text IS NOT DISTINCT FROM " + literal(old) + ";")
-	return b.String(), nil
+	return nil
 }
 
 // literal quotes a value as PostgreSQL's quote_literal does: quotes doubled,
