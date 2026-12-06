@@ -95,7 +95,7 @@ func (p *picker) key(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		before := p.filter.Value()
 		p.filter, cmd = p.filter.Update(k)
 		if p.filter.Value() != before {
-			p.sel = 0
+			p.sel = p.bestMatch()
 		}
 		return cmd, true
 	}
@@ -106,8 +106,21 @@ func (p *picker) key(k tea.KeyPressMsg) (tea.Cmd, bool) {
 func (p *picker) paste(msg tea.PasteMsg) tea.Cmd {
 	var cmd tea.Cmd
 	p.filter, cmd = p.filter.Update(msg)
-	p.sel = 0
+	p.sel = p.bestMatch()
 	return cmd
+}
+
+// bestMatch selects the first row whose label holds the filter, so typing a
+// key's name finds that key, not a row that only mentions it in its
+// description. Rows keep their order; without a label match it is the first.
+func (p picker) bestMatch() int {
+	q := strings.ToLower(strings.TrimSpace(p.filter.Value()))
+	for i, it := range p.matches() {
+		if q != "" && strings.Contains(strings.ToLower(it.label), q) {
+			return i
+		}
+	}
+	return 0
 }
 
 // pickerSize is the window for a terminal: 80% of it, within bounds, big

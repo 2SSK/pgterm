@@ -73,6 +73,16 @@ func (f *fakeDB) CopyTo(_ context.Context, sql string, w io.Writer) (string, err
 	return "COPY 3", err
 }
 
+func (f *fakeDB) CopyFrom(_ context.Context, sql string, r io.Reader) (string, error) {
+	f.query = sql
+	f.log = append(f.log, "CopyFrom")
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("COPY %d", strings.Count(string(data), "\n")), nil
+}
+
 func (f *fakeDB) PID() int { return 4242 }
 
 // fakeDB's catalog: table 100 is public.orders (id primary key, status).
@@ -2349,9 +2359,14 @@ func TestExport(t *testing.T) {
 	if !strings.Contains(m.message, "Wrote 2 rows") {
 		t.Errorf(":export! replaces: %q", m.message)
 	}
-	m, cmd = ex(t, m, "export out.xlsx")
-	if cmd != nil || !strings.Contains(m.message, ".csv, .json or .md") {
+	m, cmd = ex(t, m, "export out.ods")
+	if cmd != nil || !strings.Contains(m.message, ".csv, .json, .md or .xlsx") {
 		t.Errorf("unknown format: %q", m.message)
+	}
+	m, cmd = ex(t, m, "export out.xlsx")
+	m = apply(t, m, cmd)
+	if !strings.Contains(m.message, "Wrote 2 rows to "+filepath.Join(dir, "out.xlsx")) {
+		t.Errorf("xlsx: %q", m.message)
 	}
 
 	t.Run("a cut result says so", func(t *testing.T) {
@@ -2708,6 +2723,43 @@ func TestJSONEdit(t *testing.T) {
 		m, _ = update(t, m, esc)
 		if m.jpick != nil {
 			t.Error("closed")
+		}
+	})
+}
+
+func TestCopyIn(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	if err := os.WriteFile("in.csv", []byte("id,name\n1,a\n2,b\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f := &fakeDB{}
+	m := withSQL(f, `\copy t from 'in.csv' csv header`)
+	m, cmd := ex(t, m, "rw")
+	m = apply(t, m, cmd)
+
+	m, cmd = update(t, m, ctrlR)
+	if !m.running {
+		t.Fatal("it runs like a query: ctrl+c cancels it")
+	}
+	m, cmd = update(t, m, done(t, cmd))
+	_ = cmd
+	if f.query != "COPY t FROM STDIN csv header" {
+		t.Errorf("sql = %q", f.query)
+	}
+	if strings.Join(f.log, ",") != "SetWrite(true),Begin,CopyFrom" {
+		t.Errorf("in WRITE the transaction opens first: %v", f.log)
+	}
+	if m.tx != db.TxOpen || !strings.Contains(m.message, "COPY 3 · loaded "+filepath.Join(dir, "in.csv")) || !strings.Contains(m.message, ":rollback undoes it") {
+		t.Errorf("tx=%v message=%q", m.tx, m.message)
+	}
+
+	t.Run("a missing file is refused before anything is sent", func(t *testing.T) {
+		f := &fakeDB{}
+		m := withSQL(f, `\copy t from 'nope.csv' csv`)
+		m, cmd := update(t, m, ctrlR)
+		if cmd != nil || m.running || len(f.log) != 0 || !strings.Contains(m.message, "Not loaded") {
+			t.Errorf("log=%v message=%q", f.log, m.message)
 		}
 	})
 }

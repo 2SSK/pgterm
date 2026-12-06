@@ -162,3 +162,14 @@ func (db *DB) CopyTo(ctx context.Context, sql string, w io.Writer) (string, erro
 	}
 	return tag.String(), nil
 }
+
+// CopyFrom runs a COPY … FROM STDIN and streams r to the server: memory
+// stays flat however large the file is. It returns the command tag, e.g.
+// "COPY 250000". A bad row ends it with the server's error.
+func (db *DB) CopyFrom(ctx context.Context, sql string, r io.Reader) (string, error) {
+	tag, err := db.conn.CopyFrom(ctx, r, sql)
+	if err != nil {
+		return "", err
+	}
+	return tag.String(), nil
+}

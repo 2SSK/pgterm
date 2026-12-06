@@ -1,4 +1,4 @@
-// Package export writes a result as CSV, JSON or Markdown: what the grid
+// Package export writes a result as CSV, JSON, Markdown or Excel: what the grid
 // shows, so a cut result is exported as cut. Every row of a query is
 // streamed by the server with \copy instead.
 package export
@@ -21,6 +21,7 @@ const (
 	CSV Format = iota
 	JSON
 	Markdown
+	XLSX
 )
 
 // FormatFor picks the format from a file's extension.
@@ -32,12 +33,18 @@ func FormatFor(path string) (Format, error) {
 		return JSON, nil
 	case ".md", ".markdown":
 		return Markdown, nil
+	case ".xlsx":
+		return XLSX, nil
 	}
-	return 0, fmt.Errorf("%s: name the file .csv, .json or .md", filepath.Base(path))
+	return 0, fmt.Errorf("%s: name the file .csv, .json, .md or .xlsx", filepath.Base(path))
 }
 
-// Write writes res to w in format f.
-func Write(w io.Writer, f Format, res db.Result) error {
+// Write writes res to w in format f. cut counts values Excel could not
+// hold whole (always 0 for the other formats).
+func Write(w io.Writer, f Format, res db.Result) (cut int, err error) {
+	if f == XLSX {
+		return writeXLSX(w, res)
+	}
 	bw := bufio.NewWriter(w)
 	switch f {
 	case CSV:
@@ -47,7 +54,7 @@ func Write(w io.Writer, f Format, res db.Result) error {
 	case Markdown:
 		writeMarkdown(bw, res)
 	}
-	return bw.Flush()
+	return 0, bw.Flush()
 }
 
 // writeCSV follows RFC 4180, as COPY … CSV does: a NULL is an empty field

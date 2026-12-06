@@ -28,8 +28,8 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 | `=` | Format the statement (also `:fmt`). Left alone if formatting would change the query; `u` undoes it |
 | `\dt \d name` | psql meta-commands: `\l`, `\d [name]`, `\dt`, `\dv`, `\dm`, `\di`, `\ds`, `\dn`, `\df`, `\du`, with psql patterns (`\dt public.ord*`) |
 | `\x` | Toggle the record view: one row at a time, one column per line |
-| `:export f.csv` | Write the result shown to a file: `.csv`, `.json` or `.md`. A result cut at the row limit is exported cut, and the message says so. Never replaces a file: `:export!` does |
-| `\copy` | `\copy (select …) to 'out.csv' csv header`, as in psql: the server streams every row into a file on this machine. `ctrl+c` cancels and leaves no file. Never replaces a file |
+| `:export f.csv` | Write the result shown to a file: `.csv`, `.json`, `.md` or `.xlsx`. A result cut at the row limit is exported cut, and the message says so. Never replaces a file: `:export!` does |
+| `\copy` | As in psql. `\copy (select …) to 'out.csv' csv header`: the server streams every row into a file on this machine (never replaces a file). `\copy table from 'in.csv' csv header`: loads a file into a table; refused in READ, and in WRITE it runs inside a transaction, so `:commit` keeps it and `:rollback` undoes it. `ctrl+c` cancels either |
 
 ## Session and connections
 

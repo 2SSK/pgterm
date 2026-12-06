@@ -16,8 +16,8 @@ var bindings = []binding{
 	{"Run", "=", "Format the statement", "Also :fmt. Left as it was if formatting would change the query; u undoes it."},
 	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
 	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},
-	{"Run", ":export f.csv", "Export the result shown", "Also .json and .md. Writes the rows in the grid, as shown: a result cut at row_limit is exported cut, and the message says so. Never replaces a file; :export! does. Files are private (0600)."},
-	{"Run", `\copy`, "Stream every row to a file", `\copy (select …) to 'out.csv' csv header, as in psql: the server streams every row into the file, without holding them in memory. ctrl+c cancels and leaves no file. Never replaces a file.`},
+	{"Run", ":export f.csv", "Export the result shown", "Also .json, .md and .xlsx. Writes the rows in the grid, as shown: a result cut at row_limit is exported cut, and the message says so. Never replaces a file; :export! does. Files are private (0600)."},
+	{"Run", `\copy`, "Stream rows to or from a file", `As in psql. \copy (select …) to 'out.csv' csv header streams every row into the file (never replaces one). \copy table from 'in.csv' csv header loads a file: refused in READ; in WRITE it runs in a transaction, so :commit keeps it and :rollback undoes it. Neither holds the rows in memory; ctrl+c cancels.`},
 
 	{"Session", "space w", "Toggle read-only / writes", "Also :rw and :ro. Every session starts READ: the server refuses writes. A connection marked read-only (READ ONLY in the bar) refuses :rw."},
 	{"Session", ":commit", "Commit the transaction", "In WRITE, the first statement opens a transaction; the bar shows TRANSACTION until you commit or roll back."},

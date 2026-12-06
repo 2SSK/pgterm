@@ -30,16 +30,34 @@ func TestCopy(t *testing.T) {
 	refused := map[string]string{
 		`\copy`:                          "needs a table",
 		`\copy orders`:                   "needs a table",
-		`\copy orders from 'in.csv' csv`: "not supported yet",
+		`\copy (select 1) from 'in.csv'`: "not a (query)",
+		`\copy orders from stdin`:        "name a file",
 		`\copy orders to stdout`:         "run the query",
 		`\copy orders to`:                "needs a file",
 		`\copy orders to 'unclosed.csv`:  "not closed",
 		`\copy (select 1 to 'x.csv'`:     "needs a table",
-		`\copy orders to program 'gzip'`: "writes to a file",
+		`\copy orders to program 'gzip'`: "files only",
 	}
 	for line, want := range refused {
 		if _, err := Parse(line); err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want %q", line, err, want)
+		}
+	}
+}
+
+func TestCopyFrom(t *testing.T) {
+	for line, want := range map[string]Copy{
+		`\copy orders from 'orders.csv' csv header`:               {SQL: "COPY orders FROM STDIN csv header", Path: "orders.csv", From: true},
+		`\copy public.orders (id, amount) FROM in.tsv`:            {SQL: "COPY public.orders (id, amount) FROM STDIN", Path: "in.tsv", From: true},
+		`\copy "Order Items" from '/tmp/i.csv' with (format csv)`: {SQL: `COPY "Order Items" FROM STDIN (format csv)`, Path: "/tmp/i.csv", From: true},
+	} {
+		cmd, err := Parse(line)
+		if err != nil {
+			t.Errorf("%s: %v", line, err)
+			continue
+		}
+		if cmd.Copy == nil || *cmd.Copy != want {
+			t.Errorf("%s: got %+v", line, cmd.Copy)
 		}
 	}
 }

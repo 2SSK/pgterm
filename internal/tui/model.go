@@ -31,6 +31,7 @@ type database interface {
 	Query(ctx context.Context, sql string, limit int) (db.Result, error)
 	Batch(ctx context.Context, sql string, limit int) (db.Result, error)
 	CopyTo(ctx context.Context, sql string, w io.Writer) (string, error)
+	CopyFrom(ctx context.Context, sql string, r io.Reader) (string, error)
 	PID() int // the server process, to mark this session in the activity window
 	Tables(ctx context.Context, oids []uint32) (map[uint32]db.Table, error)
 	Cancel(ctx context.Context) error
@@ -1083,6 +1084,8 @@ func (m *Model) metaCommand(sql string, statements int) (query string, isMeta bo
 		return "", true, m.openConnWindow(), true
 	case cmd.Connect:
 		return "", true, m.switchDatabase(cmd.Database, ""), true
+	case cmd.Copy != nil && cmd.Copy.From:
+		return "", true, m.copyIn(*cmd.Copy, strings.TrimSpace(sql)), true
 	case cmd.Copy != nil:
 		return "", true, m.copyOut(*cmd.Copy, strings.TrimSpace(sql)), true
 	case cmd.Record:

@@ -6,16 +6,19 @@ import (
 	"unicode"
 )
 
-// Copy is \copy … to 'file': the server streams every row with COPY …
-// TO STDOUT and pgterm writes them to a file on this machine, as psql does.
+// Copy is \copy, as psql does it: to a file, the server streams rows with
+// COPY … TO STDOUT and pgterm writes them; from a file, pgterm streams it to
+// COPY … FROM STDIN.
 type Copy struct {
-	SQL  string // COPY <table or (query)> TO STDOUT <options>
-	Path string // the file, as written
+	SQL  string // COPY <target> TO STDOUT … or COPY <table> FROM STDIN …
+	Path string // the file on this machine, as written
+	From bool   // loading the file into a table
 }
 
 // parseCopy reads psql's syntax:
 //
 //	\copy { table [(columns)] | (query) } to { 'file' | file } [ [with] options ]
+//	\copy table [(columns)] from { 'file' | file } [ [with] options ]
 //
 // The options go to COPY unchanged: csv header, (format csv, header), …
 func parseCopy(rest string) (Command, error) {
@@ -23,9 +26,9 @@ func parseCopy(rest string) (Command, error) {
 	target, dir, after, ok := splitDirection(rest)
 	switch {
 	case !ok:
-		return Command{}, errors.New(`\copy needs a table or (query), then to 'file': \copy (select …) to 'out.csv' csv header`)
-	case dir == "from":
-		return Command{}, errors.New(`\copy … from (loading a file) is not supported yet; \copy … to 'file' writes one`)
+		return Command{}, errors.New(`\copy needs a table or (query), then to or from 'file': \copy (select …) to 'out.csv' csv header`)
+	case dir == "from" && strings.HasPrefix(target, "("):
+		return Command{}, errors.New(`\copy … from loads into a table, not a (query)`)
 	}
 	path, options, err := copyFile(after)
 	if err != nil {
@@ -34,8 +37,17 @@ func parseCopy(rest string) (Command, error) {
 	switch strings.ToLower(path) {
 	case "stdout", "pstdout":
 		return Command{}, errors.New(`\copy … to stdout prints nothing in pgterm: run the query instead`)
-	case "stdin", "pstdin", "program":
-		return Command{}, errors.New(`\copy writes to a file: \copy … to 'out.csv'`)
+	case "stdin", "pstdin":
+		return Command{}, errors.New(`\copy … from stdin has nothing to read in pgterm: name a file`)
+	case "program":
+		return Command{}, errors.New(`\copy works with files only: no program`)
+	}
+	if dir == "from" {
+		sql := "COPY " + target + " FROM STDIN"
+		if options != "" {
+			sql += " " + options
+		}
+		return Command{Copy: &Copy{SQL: sql, Path: path, From: true}}, nil
 	}
 	sql := "COPY " + target + " TO STDOUT"
 	if options != "" {

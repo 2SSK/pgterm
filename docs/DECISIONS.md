@@ -253,10 +253,45 @@ a local file. pgterm has both, named for what they do:
     name (two tables' `id`) becomes `id_2` so no value is lost.
   - Markdown is a GitHub table: numbers right-aligned, `|` escaped, line
     breaks as `<br>`.
+  - **Excel (`.xlsx`)**, written with
+    [excelize](https://github.com/qax-os/excelize)'s streaming writer, so a
+    large result is not built in memory. Values keep their meaning:
+    - numbers become Excel numbers only while Excel can hold them exactly
+      (15 significant digits); longer ones, like 19-digit ids or wide
+      `numeric`s, stay **text** so they are never silently rounded;
+    - booleans are TRUE/FALSE; NULL is an empty cell;
+    - dates, timestamps and everything else are the text the server
+      printed, so Excel never reinterprets a time zone or a date format;
+    - text is always text, **never a formula**, even when it starts with `=`;
+    - a value longer than Excel's 32,767 characters is cut, and the message
+      says how many were cut (`.csv` keeps them whole); a result over
+      Excel's 1,048,576 rows is refused;
+    - one sheet, `result`, with a bold header row that stays frozen and
+      columns sized from the first rows.
+
+    The library adds about 8.6 MB to the binary (21.4 → 30.0 MB before
+    stripping debug symbols): the price of not hand-writing the xlsx
+    format.
 - **`\copy (query) to 'file' csv header`**, psql's syntax: the server streams
   **every row** with `COPY … TO STDOUT` straight into the file; memory stays
-  flat. `ctrl+c` cancels. `\copy … from` (loading a file) is not supported
-  yet: it writes, and needs its own design.
+  flat. `ctrl+c` cancels.
+- **`\copy table from 'file' csv header`** loads a file, streamed to
+  `COPY … FROM STDIN` (pgconn's `CopyFrom`), so a large file is never held
+  in memory. It writes, so it follows pgterm's rules rather than psql's
+  autocommit:
+  - a **READ** session is refused by the server (25006);
+  - in **WRITE**, pgterm opens the transaction first, as for any statement,
+    and shows `COPY n · loaded <file> · :commit keeps it, :rollback undoes
+    it`; nothing is kept until you `:commit`;
+  - a bad row ends the load with the server's error, and the transaction is
+    `FAILED` until `:rollback`;
+  - a missing file, or a folder, is refused before anything is sent;
+  - `from` a `(query)`, `stdin` or a `program` is refused: files and tables
+    only.
+
+  Tested live: NULL (an empty field) and an empty string (`""`) stay
+  apart, CSV quoting is undone, a bad row fails the transaction, and a
+  read-only session refuses it.
 - **Files are safe**: private (`0600`), written to a temporary file and
   renamed into place (a cancelled export leaves nothing), and **never
   overwrite** an existing file (`:export!` does; `\copy` never does).
@@ -549,7 +584,7 @@ element.
 
 ## 14. Not yet, or not at all
 
-- **Not yet:** `\copy … from`, xlsx export, connection groups, a
+- **Not yet:** connection groups, a
   frozen first column for wide results, the runbook (gated last).
 - **Not at all:** embedding vim or psql, a schema designer, charts, plugins,
   mouse support, a second keymap.

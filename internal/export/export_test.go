@@ -20,7 +20,7 @@ var res = db.Result{
 func write(t *testing.T, f Format) string {
 	t.Helper()
 	var b bytes.Buffer
-	if err := Write(&b, f, res); err != nil {
+	if _, err := Write(&b, f, res); err != nil {
 		t.Fatal(err)
 	}
 	return b.String()
@@ -49,7 +49,7 @@ func TestJSON(t *testing.T) {
 		t.Errorf("an array of objects:\n%s", got)
 	}
 	var empty bytes.Buffer
-	_ = Write(&empty, JSON, db.Result{Columns: []string{"a"}})
+	_, _ = Write(&empty, JSON, db.Result{Columns: []string{"a"}})
 	if empty.String() != "[]\n" {
 		t.Errorf("no rows: %q", empty.String())
 	}
@@ -66,12 +66,12 @@ func TestMarkdown(t *testing.T) {
 }
 
 func TestFormatFor(t *testing.T) {
-	for path, want := range map[string]Format{"a.csv": CSV, "out/b.JSON": JSON, "c.md": Markdown, "d.markdown": Markdown} {
+	for path, want := range map[string]Format{"a.csv": CSV, "out/b.JSON": JSON, "c.md": Markdown, "d.markdown": Markdown, "e.XLSX": XLSX} {
 		if f, err := FormatFor(path); err != nil || f != want {
 			t.Errorf("%s: %v %v", path, f, err)
 		}
 	}
-	if _, err := FormatFor("report.xlsx"); err == nil || !strings.Contains(err.Error(), ".csv") {
+	if _, err := FormatFor("report.ods"); err == nil || !strings.Contains(err.Error(), ".xlsx") {
 		t.Errorf("an unknown extension names the known ones: %v", err)
 	}
 }

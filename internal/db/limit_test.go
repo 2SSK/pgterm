@@ -136,3 +136,38 @@ func TestCopyTo(t *testing.T) {
 		t.Errorf("usable after COPY: %v", err)
 	}
 }
+
+func TestCopyFrom(t *testing.T) {
+	conn := connect(t)
+	ctx := context.Background()
+	csv := "id,name,note\n1,Ana,\n2,\"Bo, \"\"B\"\"\",\"\"\n"
+
+	_, err := conn.CopyFrom(ctx, "COPY pg_temp.nothing FROM STDIN csv header", strings.NewReader(csv))
+	if err == nil {
+		t.Error("a read-only session refuses or the table is missing: either way an error")
+	}
+	if err := conn.SetWrite(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := conn.Begin(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Rollback(ctx) }()
+	if _, err := conn.Query(ctx, "CREATE TEMP TABLE loaded (id int PRIMARY KEY, name text, note text)", 0); err != nil {
+		t.Fatal(err)
+	}
+	tag, err := conn.CopyFrom(ctx, "COPY loaded FROM STDIN csv header", strings.NewReader(csv))
+	if err != nil || tag != "COPY 2" {
+		t.Fatalf("tag %q err %v", tag, err)
+	}
+	res, _ := conn.Query(ctx, "SELECT name, note IS NULL, note FROM loaded ORDER BY id", 0)
+	if string(res.Rows[0][1]) != "t" || string(res.Rows[1][0]) != `Bo, "B"` || string(res.Rows[1][1]) != "f" || string(res.Rows[1][2]) != "" {
+		t.Errorf("an empty field is NULL, \"\" is an empty string, quotes are undone: %q", res.Rows)
+	}
+	if _, err := conn.CopyFrom(ctx, "COPY loaded FROM STDIN csv", strings.NewReader("3,x,y\nnot-a-number,x,y\n")); err == nil {
+		t.Error("a bad row is an error")
+	}
+	if conn.TxStatus() != TxFailed {
+		t.Errorf("and the transaction is failed: %v", conn.TxStatus())
+	}
+}
