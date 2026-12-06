@@ -369,7 +369,136 @@ returns.
   `idle in transaction` and a long `pg_sleep`): listed, ages ticking,
   ended with `K`, cancelled with `c`.
 
-## 12. Floating windows
+## 12. Editing a cell
+
+Researched:
+
+- **pgAdmin** lets a result be edited only when its columns come from one
+  table and include all of its primary key; computed, renamed or repeated
+  columns are locked; edits wait for **Save Data Changes**.
+- **TablePlus** keeps GUI edits pending, shows the generated SQL in **Code
+  Review**, and changes the database on **⌘S**.
+- **DataGrip** edits a local copy, previews the DML, and **submits** it,
+  optionally into a manual transaction.
+- **DBeaver** needs a primary or unique key, or a "virtual key" (with "use
+  all columns" as a shortcut its own documentation warns may change several
+  rows).
+
+The common ground: prove the row, and show the SQL before anything changes.
+pgterm does both, and reuses its own safety instead of adding a second
+commit system.
+
+### Decisions
+
+- **An edit becomes SQL in the editor, never a silent write.** `e` on a cell
+  writes an `UPDATE` into the **edits** tab and puts the cursor on it. The
+  "preview" is the editor; the "commit" is the transaction you already
+  know: a READ session refuses it, `:rw` allows it, it runs inside a
+  transaction, `:commit` or `:rollback` ends it, and `read_only`
+  connections refuse it.
+- **Only a proven row is editable** (pgAdmin's rule, made exact). **A table
+  without a primary key is never editable**: no "all columns" guess.
+- **The value you saw is part of the `WHERE`**, so a row changed by someone
+  else since you loaded it is not overwritten: the `UPDATE` changes 0 rows.
+- **An edit must change exactly one row.** pgterm checks the command tag
+  after the run and says so if it is not `UPDATE 1`, while the transaction
+  is still open.
+
+### How it works
+
+**1. Where each column came from** (`db.Result.Sources`). The server's
+row description gives, for every result column, the oid of the table it
+came from and its column number, or zero for anything computed. pgterm
+keeps them with every result. Probed on a real server:
+
+| Query shape | The server reports | So |
+|---|---|---|
+| `amount * 2` | nothing | read-only |
+| a view | the view, not the table under it | refused by kind |
+| a CTE or subquery | the real table | editable |
+| `UNION` | nothing | read-only |
+| a self-join | the same table and column twice | ambiguous: refused |
+| `o.id AS order_id` | the real column | matched by number, not name |
+
+**2. The catalog** (`db.Tables`). When you press `e`, one query reads, for
+the tables in the result: the kind (`relkind`), the primary-key columns
+(`pg_index.indisprimary`), and each column's name and whether it is
+generated. Names come back through `quote_ident`, so keywords and odd
+names (`"Order Items"`, a column called `select`) are quoted by the server.
+
+**3. The proof** (`edit.Check`, a pure function). A cell is editable when:
+
+- its column comes from an ordinary or partitioned table (not a view,
+  materialized view or foreign table);
+- the table has a primary key, and every key column is in the result
+  **exactly once** (none missing: "the result lacks …"; one twice: "a
+  self-join?");
+- the column itself is in the result once, is not generated, and is not
+  part of the key (the key identifies the row; changing it is a deliberate
+  `UPDATE` of your own).
+
+Each refusal is a sentence that says what to change, e.g. "the result lacks
+public.customers's primary key column id: add it to the SELECT".
+
+**4. The edit box.** It shows `table.column · key value` and the current
+value. `ctrl+n` sets NULL (so the text `NULL` and SQL NULL never mix);
+typing replaces it. An unchanged value writes nothing.
+
+**5. The UPDATE** (`edit.Update`):
+
+```sql
+-- pgterm edit: expects 1 row; the last condition is the value you saw
+UPDATE ONLY public.orders
+   SET status = 'refunded'
+ WHERE id = '7'
+   AND status::text IS NOT DISTINCT FROM 'paid';
+```
+
+- **`ONLY`** for an ordinary table, so an inheritance child's row with the
+  same key is never touched; not for a partitioned table, whose key is
+  unique across partitions.
+- **Values** are quoted as PostgreSQL's `quote_literal` does: quotes
+  doubled, and an `E''` string with doubled backslashes when there is a
+  backslash, so the text means the same whatever
+  `standard_conforming_strings` is. The server turns the literal into the
+  column's type, as it would for any typed literal.
+- **The guard** compares `column::text` with the value as the server printed
+  it, which works for every type, `json` included (it has no `=`), and
+  `IS NOT DISTINCT FROM` matches a NULL you saw.
+- **A NULL key** (a row from the empty side of an outer join) has no row to
+  edit, and is refused.
+
+**6. The edits tab.** Each `UPDATE` is appended to a tab named `edits`
+(created next to the current one), and the cursor is put on it, so `⏎` runs
+exactly that statement. Several edits collect there; select them to run
+them together.
+
+**7. The check after the run.** A statement starting with the
+`pgterm edit: expects 1 row` line that ends with a tag other than
+`UPDATE 1` gets a message: `UPDATE 0` means the row changed or went away
+since you loaded it; more than 1 means `:rollback` (while the transaction is
+open).
+
+**Tested:**
+
+- `edit` unit tests for every trap: computed, view, no key, a missing or
+  partial composite key, a self-join, a column twice, a key column, a
+  generated column, a join with and without the other table's key, quoting,
+  `ONLY`, NULL in and out, an unchanged value, an outer join's missing row;
+- `edit` live test on a real server, in a transaction rolled back: quotes,
+  backslashes, unicode, `json`, `jsonb`, `timestamptz`, `bytea` and a
+  30-digit `numeric` round-trip exactly, each `UPDATE` changes 1 row, and a
+  row changed meanwhile is left alone (`UPDATE 0`);
+- `db` live test for the catalog lookup: composite key, quoted names, a
+  generated column, a table without a key, a view;
+- `tui` tests: `e` → window → edits tab with the cursor on the `UPDATE`, a
+  second edit below the first, refusals with their reason, unchanged values,
+  and the warning after `UPDATE 0` or `UPDATE 3`.
+
+Not yet (layer 9c): editing one key of a `jsonb` value with `jsonb_set`
+instead of rewriting the whole value.
+
+## 13. Floating windows
 
 - **One window component for every list** (connections, databases, saved
   queries, history, live queries, keys), quiet like lazygit's: the title and filter in the
@@ -383,10 +512,9 @@ returns.
 - **`?` lists every key**, right-aligned in groups, with a line of detail,
   searchable; a test keeps it and [KEYBINDINGS.md](KEYBINDINGS.md) in step.
 
-## 13. Not yet, or not at all
+## 14. Not yet, or not at all
 
-- **Not yet:** editing a
-  cell into an `UPDATE`, `\copy … from`, xlsx export, connection groups, a
+- **Not yet:** editing one `jsonb` key, `\copy … from`, xlsx export, connection groups, a
   frozen first column for wide results, the runbook (gated last).
 - **Not at all:** embedding vim or psql, a schema designer, charts, plugins,
   mouse support, a second keymap.
