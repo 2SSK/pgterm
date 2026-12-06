@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 type database interface {
 	Query(ctx context.Context, sql string, limit int) (db.Result, error)
 	Batch(ctx context.Context, sql string, limit int) (db.Result, error)
+	CopyTo(ctx context.Context, sql string, w io.Writer) (string, error)
 	Cancel(ctx context.Context) error
 	SetWrite(ctx context.Context, write bool) error
 	Begin(ctx context.Context) error
@@ -399,6 +401,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case noteMsg:
 		m.message = msg.text
 
+	case exportedMsg:
+		m.exported(msg)
+
 	case dbListMsg:
 		m.running = false
 		m.win.dbs = msg.dbs
@@ -739,6 +744,8 @@ func (m *Model) execute(line string) tea.Cmd {
 	case "all":
 		m.focus = paneEditor
 		return m.runLimit(0)
+	case "export", "export!":
+		return m.exportResult(arg, name == "export!")
 	case "ws", "ws!":
 		return m.saveStatement(arg, name == "ws!")
 	case "fmt", "format":
@@ -1039,6 +1046,8 @@ func (m *Model) metaCommand(sql string, statements int) (query string, isMeta bo
 		return "", true, m.openConnWindow(), true
 	case cmd.Connect:
 		return "", true, m.switchDatabase(cmd.Database, ""), true
+	case cmd.Copy != nil:
+		return "", true, m.copyOut(*cmd.Copy, strings.TrimSpace(sql)), true
 	case cmd.Record:
 		m.record = !m.record
 		m.message = "Record view off."

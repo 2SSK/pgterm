@@ -34,7 +34,6 @@ func TestParse(t *testing.T) {
 		{`\du`, []string{"FROM pg_roles"}, ""},
 		{`\dt it's`, []string{`'^(it''s)$'`}, ""},
 
-		{`\copy t to x.csv`, nil, "D8"},
 		{`\zz`, nil, `\zz is not supported. Try:`},
 		{`\dt a b`, nil, "at most one pattern"},
 	}

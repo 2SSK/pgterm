@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"fmt"
+	"io"
 	"strconv"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -146,4 +147,15 @@ func copyRow(values [][]byte) [][]byte {
 		}
 	}
 	return row
+}
+
+// CopyTo runs a COPY … TO STDOUT and streams its rows to w as the server
+// sends them: memory stays flat however many rows there are. It returns the
+// command tag, e.g. "COPY 250000".
+func (db *DB) CopyTo(ctx context.Context, sql string, w io.Writer) (string, error) {
+	tag, err := db.conn.CopyTo(ctx, w, sql)
+	if err != nil {
+		return "", err
+	}
+	return tag.String(), nil
 }

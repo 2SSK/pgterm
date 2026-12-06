@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -119,4 +120,19 @@ func TestQueryLimit(t *testing.T) {
 			t.Errorf("%+v", res)
 		}
 	})
+}
+
+func TestCopyTo(t *testing.T) {
+	conn := connect(t)
+	var b strings.Builder
+	tag, err := conn.CopyTo(context.Background(), "COPY (SELECT g, NULLIF(g, 2) AS n, '' AS e FROM generate_series(1, 3) g) TO STDOUT csv header", &b)
+	if err != nil || tag != "COPY 3" {
+		t.Fatalf("tag %q err %v", tag, err)
+	}
+	if b.String() != "g,n,e\n1,1,\"\"\n2,,\"\"\n3,3,\"\"\n" {
+		t.Errorf("csv %q", b.String())
+	}
+	if _, err := conn.Query(context.Background(), "SELECT 1", 1); err != nil {
+		t.Errorf("usable after COPY: %v", err)
+	}
 }

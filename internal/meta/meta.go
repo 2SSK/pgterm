@@ -21,14 +21,19 @@ type Command struct {
 	Record   bool   // \x: toggle the one-row record view
 	Connect  bool   // \c: switch database; Database empty opens the window
 	Database string
+	Copy     *Copy // \copy … to 'file'
 }
 
 // Help lists the supported commands, for error messages and :help.
-const Help = `\l \c [db] \d [name] \dt \dv \dm \di \ds \dn \df \du \x`
+const Help = `\l \c [db] \d [name] \dt \dv \dm \di \ds \dn \df \du \x \copy`
 
 // Parse reads one meta-command line such as `\dt public.*`.
 func Parse(line string) (Command, error) {
-	fields := strings.Fields(strings.TrimSpace(line))
+	line = strings.TrimSpace(line)
+	if name, rest, _ := strings.Cut(line, " "); name == `\copy` {
+		return parseCopy(rest)
+	}
+	fields := strings.Fields(line)
 	if len(fields) == 0 || !strings.HasPrefix(fields[0], `\`) {
 		return Command{}, errors.New("not a meta-command")
 	}
@@ -44,7 +49,7 @@ func Parse(line string) (Command, error) {
 		}
 		return cmd, nil
 	case `\copy`:
-		return Command{}, errors.New(`\copy is not supported yet (open decision D8)`)
+		return parseCopy("")
 	}
 	args := fields[1:]
 	if len(args) > 1 {

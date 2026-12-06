@@ -4,6 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
@@ -58,6 +61,15 @@ func (f *fakeDB) Query(_ context.Context, sql string, limit int) (db.Result, err
 func (f *fakeDB) Batch(_ context.Context, sql string, limit int) (db.Result, error) {
 	f.batch, f.limit = sql, limit
 	return f.ran(sql)
+}
+
+func (f *fakeDB) CopyTo(_ context.Context, sql string, w io.Writer) (string, error) {
+	f.query = sql
+	if f.queryErr != nil {
+		return "", f.queryErr
+	}
+	_, err := io.WriteString(w, "1\n2\n3\n")
+	return "COPY 3", err
 }
 
 func (f *fakeDB) Cancel(context.Context) error { f.log = append(f.log, "Cancel"); return nil }
@@ -1896,7 +1908,7 @@ func TestHelpWindow(t *testing.T) {
 			all.WriteString(b.keys + " " + b.more + " ")
 		}
 		for _, key := range []string{"ctrl+enter", "ctrl+c", ":fmt", `\dt`, `\x`, "space w", ":rw", ":ro", ":commit", ":rollback",
-			`\c`, "space c", "space q", "space h", "space s", ":ws", ":all", "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
+			`\c`, "space c", "space q", "space h", "space s", ":ws", ":all", ":export", `\copy`, "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
 			if !strings.Contains(all.String(), key) {
 				t.Errorf("%q is not in the ? window", key)
 			}
@@ -2270,5 +2282,92 @@ func TestRowLimit(t *testing.T) {
 	_ = done(t, cmd)
 	if f.limit != 0 || f.query != "select g from big" {
 		t.Errorf(":all runs the statement again with no limit: limit=%d query=%q", f.limit, f.query)
+	}
+}
+
+func TestExport(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	f := &fakeDB{result: db.Result{Columns: []string{"id", "name"}, Types: []string{"int8", "text"},
+		Rows: [][][]byte{{[]byte("1"), []byte("a")}, {[]byte("2"), nil}}}}
+	m := withSQL(f, "select id, name from t")
+	m, cmd := update(t, m, ctrlR)
+	m, _ = update(t, m, done(t, cmd))
+
+	m, cmd = ex(t, m, "export out.csv")
+	m = apply(t, m, cmd)
+	data, err := os.ReadFile(filepath.Join(dir, "out.csv"))
+	if err != nil || string(data) != "id,name\n1,a\n2,\n" {
+		t.Fatalf("csv %q %v", data, err)
+	}
+	if !strings.Contains(m.message, "Wrote 2 rows to "+filepath.Join(dir, "out.csv")) {
+		t.Errorf("message = %q", m.message)
+	}
+
+	m, cmd = ex(t, m, "export out.csv")
+	m = apply(t, m, cmd)
+	if !strings.Contains(m.message, ":export! replaces it") {
+		t.Errorf("an existing file is refused: %q", m.message)
+	}
+	m, cmd = ex(t, m, "export! out.csv")
+	m = apply(t, m, cmd)
+	if !strings.Contains(m.message, "Wrote 2 rows") {
+		t.Errorf(":export! replaces: %q", m.message)
+	}
+	m, cmd = ex(t, m, "export out.xlsx")
+	if cmd != nil || !strings.Contains(m.message, ".csv, .json or .md") {
+		t.Errorf("unknown format: %q", m.message)
+	}
+
+	t.Run("a cut result says so", func(t *testing.T) {
+		m := m
+		m.tab().result.More = true
+		m, cmd := ex(t, m, "export cut.json")
+		m = apply(t, m, cmd)
+		if !strings.Contains(m.message, "first 2 rows") || !strings.Contains(m.message, `\copy`) {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+	t.Run("nothing to export", func(t *testing.T) {
+		m := withSQL(&fakeDB{}, "")
+		m, cmd := ex(t, m, "export x.csv")
+		if cmd != nil || !strings.Contains(m.message, "Nothing to export") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+}
+
+func TestCopyOut(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	h := &fakeHistory{}
+	f := &fakeDB{}
+	m := New(f, Options{Label: "local · me@h:5432/app", History: h})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.tab().ed.SetValue(`\copy (select g from t) to 'g.csv' csv header`)
+
+	m, cmd := update(t, m, ctrlR)
+	if !m.running {
+		t.Fatal("\\copy runs like a query: ctrl+c cancels it")
+	}
+	m, cmd = update(t, m, done(t, cmd))
+	m = apply(t, m, cmd)
+	if f.query != "COPY (select g from t) TO STDOUT csv header" {
+		t.Errorf("sql = %q", f.query)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "g.csv")); string(data) != "1\n2\n3\n" {
+		t.Errorf("file = %q", data)
+	}
+	if !strings.Contains(m.message, "COPY 3 · wrote "+filepath.Join(dir, "g.csv")) {
+		t.Errorf("message = %q", m.message)
+	}
+	if len(h.entries) != 1 || h.entries[0].SQL != `\copy (select g from t) to 'g.csv' csv header` || h.entries[0].Tag != "COPY 3" {
+		t.Errorf("history = %+v", h.entries)
+	}
+
+	m, cmd = update(t, m, ctrlR)
+	m, _ = update(t, m, done(t, cmd))
+	if m.tab().err == nil || !strings.Contains(m.tab().err.Error(), "never replaces a file") {
+		t.Errorf("an existing file is refused: %v", m.tab().err)
 	}
 }
