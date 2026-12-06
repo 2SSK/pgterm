@@ -2,7 +2,7 @@
 
 > **Status:** Draft for approval · **Date:** 2026-12-05
 > **Module:** `github.com/2SSK/pgterm` · **Binary:** `pgterm`
-> **UI spec:** [pgterm-demo.html](pgterm-demo.html) (open in a browser)
+> **UI spec:** the running app; keys in [KEYBINDINGS.md](KEYBINDINGS.md), reasons in [DECISIONS.md](DECISIONS.md)
 
 | Document | Answers |
 |---|---|

@@ -124,3 +124,18 @@ func TestDefaultPath(t *testing.T) {
 		t.Errorf("DefaultPath = %q", p)
 	}
 }
+
+// TestExampleConfig keeps docs/config.example.toml loadable and complete.
+func TestExampleConfig(t *testing.T) {
+	cfg, created, err := Load("../../docs/config.example.toml")
+	if err != nil || created {
+		t.Fatalf("the example must load as it is: %v", err)
+	}
+	if cfg.Main.RowLimit != 1000 || cfg.Main.HistorySize != 10000 || cfg.Editor.InsertEscape != "jk" || !cfg.Editor.RelativeNumber {
+		t.Errorf("main/editor: %+v %+v", cfg.Main, cfg.Editor)
+	}
+	prod := cfg.Connections["prod"]
+	if !prod.ReadOnly || prod.SSH == nil || prod.SSH.Host != "bastion.example.com" || len(cfg.Connections) != 3 {
+		t.Errorf("connections: %+v", cfg.Connections)
+	}
+}

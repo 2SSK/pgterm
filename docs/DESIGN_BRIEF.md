@@ -1,6 +1,6 @@
 # pgterm: Design Brief Document
 
-**The UI reference is [pgterm-demo.html](pgterm-demo.html).** Open it in a browser and use the keys. The demo is partly stale: it opens a transaction for reads too (see D1), lets typed `commit` pass the prod confirmation (TRD Q2), shows `q leave` in the runbook (it aborts), loads CSV in its runbook (D4), defaults the form to `sslmode: prefer`, checks only the current tab on `:q`, has no `Ctrl+r` run key, and its help omits keys. **Where the demo and this file disagree, this file wins.**
+**The running app is the UI reference.** Keys are listed in [KEYBINDINGS.md](KEYBINDINGS.md); the reasons behind each choice are in [DECISIONS.md](DECISIONS.md).
 
 ## 1. Feel
 

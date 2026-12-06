@@ -1,0 +1,152 @@
+# pgterm keybindings
+
+Every key pgterm binds. The same list, searchable, is inside pgterm: press `?`.
+A test checks that each key in the `?` window is also in this file.
+
+Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
+`space x` is Space, then x (the leader key, in normal mode), `⏎` is Enter.
+
+## Screen
+
+```
+ Query 1 ● │ orders │ Query 3          ← tabs; ● = text not saved as a query
+ 1 select …                           ← the editor (vim)
+ NORMAL  local · me@db:5432/app   READ ← mode, connection, access
+  id  name        …                   ← results
+ first 1000 rows · more not loaded …  ← footer
+ ? keys · i insert · enter run …      ← hints, messages, the : line
+```
+
+## Running SQL
+
+| Key | Does |
+|---|---|
+| `⏎` | Run the statement under the cursor (normal mode). The statement that will run is bold, the others dim. With a selection, the selection runs; several statements run as one batch and the last result shows |
+| `ctrl+enter` | Run, from any mode. Where the terminal cannot tell `ctrl+enter` from `⏎`, `ctrl+r` runs |
+| `ctrl+c` | Cancel the running query (the server stops it with 57014; the session stays usable). When nothing runs, `ctrl+c` is `:q` |
+| `:all` | Run the statement again without the row limit. Results normally stop at `row_limit` (1000) rows |
+| `=` | Format the statement (also `:fmt`). Left alone if formatting would change the query; `u` undoes it |
+| `\dt \d name` | psql meta-commands: `\l`, `\d [name]`, `\dt`, `\dv`, `\dm`, `\di`, `\ds`, `\dn`, `\df`, `\du`, with psql patterns (`\dt public.ord*`) |
+| `\x` | Toggle the record view: one row at a time, one column per line |
+| `:export f.csv` | Write the result shown to a file: `.csv`, `.json` or `.md`. A result cut at the row limit is exported cut, and the message says so. Never replaces a file: `:export!` does |
+| `\copy` | `\copy (select …) to 'out.csv' csv header`, as in psql: the server streams every row into a file on this machine. `ctrl+c` cancels and leaves no file. Never replaces a file |
+
+## Session and connections
+
+| Key | Does |
+|---|---|
+| `space w` | Toggle read-only / writes (also `:rw`, `:ro`). Every session starts `READ`. A connection marked `read_only` shows `READ ONLY` and refuses |
+| `:commit` | Commit. In `WRITE`, the first statement opens a transaction; the bar shows `TRANSACTION mm:ss` |
+| `:rollback` | Roll back; the only way out of `FAILED TRANSACTION` |
+| `space c` | Connections window (also `:conn`, or `\c` alone) |
+| `\c name` | Switch database on the same server; your tabs stay |
+| `ctrl+r` | In the connection form and the password window: show or hide the password |
+
+### Connections window
+
+| Key | Does |
+|---|---|
+| typing | Filter |
+| `↑` `↓` `ctrl+k` `ctrl+j` `pgup` `pgdown` | Move |
+| `⏎` | Connect (a connection's saved tabs come with it) |
+| `tab` | Connections ⇄ this server's databases |
+| `ctrl+n` / `ctrl+e` / `ctrl+x` | New / edit / delete a connection (delete asks y/n) |
+| `esc` | Close |
+
+### Connection form
+
+| Key | Does |
+|---|---|
+| `tab` `shift+tab` `↓` `↑` | Next / previous field |
+| `⏎` | Save; on a section heading (`SSL`, `SSH tunnel`) open or close it |
+| `space` | Toggle `read-only` |
+| `ctrl+s` | Save from anywhere |
+| `ctrl+r` | Show / hide the password |
+| `esc` | Back to the list |
+
+Paste a `postgres://` URL into **host** to fill every field; its password goes to the keyring.
+
+### Password window
+
+Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the password, `tab` then `space` ticks or unticks "save it to the keyring", `esc` cancels.
+
+## Saved queries and history
+
+| Key | Does |
+|---|---|
+| `space q` | Saved queries (also `:queries`): `⏎` opens one in a tab, `ctrl+x` deletes the file |
+| `space s` | Save the statement under the cursor, or the selection, as a query: asks a name with `:ws name` (`:ws!` replaces). The tab is left as it is |
+| `space h` | History of this connection (also `:history`), newest first: `⏎` opens a statement in a tab |
+| `ctrl+s` | Save the whole tab as a query (`:w name`; `:w!` replaces) |
+
+## Tabs
+
+| Key | Does |
+|---|---|
+| `ctrl+t` | New tab (also `:tabnew [name]`) |
+| `ctrl+w` | Close the tab (also `:q`, which quits on the last tab). A tab with `●` asks first; `:q!` does not |
+| `alt+h / alt+l` | Previous / next tab (also `alt+←` `alt+→`, `gT` `gt`) |
+| `alt+1 … alt+9` | Go to tab n (also `{n}gt`) |
+| `:tabname` | Rename the tab |
+| `ctrl+s` | Save as a named query, see above |
+
+## Results
+
+| Key | Does |
+|---|---|
+| `ctrl+j` | Go to the results; `ctrl+k` or `esc` goes back to the editor |
+| `hjkl` | Move between cells (also the arrows); `h` `l` scroll wide results sideways |
+| `0` `$` | First / last column |
+| `gg` `G` | First / last row |
+| `ctrl+d` `ctrl+u` | Half a page down / up |
+| `⏎` | Open the cell: the whole value in a window, JSON indented (`j` `k` scroll, `y` copy, `esc` close) |
+| `x` | Record view: one row at a time (`j` `k` previous / next row) |
+| `y` | Copy the cell to the clipboard (OSC 52) |
+| `f` | Full-size results |
+
+The bottom line always shows the selected cell in full.
+
+## Editor (vim)
+
+Normal mode is where keys are commands; insert mode is where they type.
+
+| Key | Does |
+|---|---|
+| `i a o` | Insert before / after the cursor, on a new line below (also `I` `A` `O`) |
+| `esc` | Back to normal mode; `insert_escape` in config.toml adds a two-key escape such as `jk` |
+| `v V` | Select characters / lines; then `d` `c` `y`, a run key, or `space s` |
+| `d c y` | Delete, change, yank, with a motion or text object: `dw`, `ci(`, `yy`, `2d3w` |
+| `p P` | Paste after / before |
+| `u .` | Undo / repeat the last change |
+| `w b e` | Word motions (also `W` `B` `E`) |
+| `x r ~ J` | Delete a character, replace one, toggle case, join lines (also `X` `D` `C` `s` `S` `Y`) |
+
+Motions, all with counts (`3j`, `2w`): `h` `j` `k` `l`, `w` `b` `e` `W` `B` `E`,
+`0` `^` `$`, `gg` `G`, `f` `t` `F` `T` with `;` `,` to repeat.
+
+Text objects, after `d` `c` `y` or in visual mode: `iw` `aw` `iW` `aW`,
+`i"` `a"` `i'` `a'`, `` i` `` `` a` ``, `i(` `a(` (`ib`), `i[` `a[`, `i{` `a{` (`iB`), `i<` `a<`.
+
+## Command line (`:`)
+
+| Command | Does |
+|---|---|
+| `:q` `:q!` | Close the tab; quit on the last one |
+| `:qa` `:qa!` | Quit. Refused during a transaction; `:qa!` quits anyway and the server rolls back |
+| `:wq` `:x` | Save the tab as a query, then close it |
+| `:w [name]` `:w!` | Save the tab as a query |
+| `:ws name` `:ws!` | Save the statement under the cursor as a query |
+| `:rw` `:ro` | Allow writes / read-only |
+| `:commit` `:rollback` | End the transaction |
+| `:all` | Run without the row limit |
+| `:export file` `:export!` | Export the result shown |
+| `:fmt` | Format the statement |
+| `:tabnew` `:tabname` `:tabc` `:tabn` `:tabp` `:tabo` | Tabs |
+| `:conn` `:queries` `:history` `:help` | Windows |
+
+## Everywhere
+
+| Key | Does |
+|---|---|
+| `?` | Keybindings (also `:help`): type to filter |
+| `:qa` | Quit |

@@ -1,6 +1,6 @@
 # pgterm: App Flow Document
 
-The clickable version of these flows is [pgterm-demo.html](pgterm-demo.html). This file states the rules the demo only implies. Assumptions tied to open decisions cite D1–D7 ([PRD §11](PRD.md#11-decisions)) or Q1–Q8 ([TRD §12](TRD.md#12-open-technical-questions)).
+This file states the flow rules of the running app. Assumptions tied to open decisions cite D1–D7 ([PRD §11](PRD.md#11-decisions)) or Q1–Q8 ([TRD §12](TRD.md#12-open-technical-questions)).
 
 ## 1. Map
 
