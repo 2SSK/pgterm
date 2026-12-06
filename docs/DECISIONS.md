@@ -495,8 +495,43 @@ open).
   second edit below the first, refusals with their reason, unchanged values,
   and the warning after `UPDATE 0` or `UPDATE 3`.
 
-Not yet (layer 9c): editing one key of a `jsonb` value with `jsonb_set`
-instead of rewriting the whole value.
+### One key of a jsonb value
+
+pgAdmin's JSON editor changes keys in a tree but saves the whole value;
+DataGrip's docs describe a tree for viewing, and SQL (`jsonb_set`) for
+changing a key. Writing the whole document back has a cost: two people
+changing different keys of the same row overwrite each other. So on a
+`jsonb` cell pgterm changes only the key you chose.
+
+- **The picker** (`e` on a `jsonb` cell) lists `(whole value)` and every
+  place in the document, in its order: object members and array elements,
+  nested ones after their parent, shown as `ship.city`, `tags[1]`, with
+  their JSON. The document is read into an ordered tree (`edit.Nodes`), so
+  keys keep the order the server printed them in, and numbers keep their
+  text (`1.50` stays `1.50`).
+- **The value** is JSON: what you type is used as it is when it is valid
+  JSON, and as a string otherwise (`app` → `"app"`); `ctrl+n` sets JSON
+  `null`, not SQL NULL.
+- **The UPDATE** sets that place only, and guards that place only:
+
+  ```sql
+  UPDATE ONLY public.orders
+     SET meta = jsonb_set(meta, ARRAY['channel'], '"app"'::jsonb)
+   WHERE id = '7'
+     AND meta #> ARRAY['channel'] IS NOT DISTINCT FROM '"web"'::jsonb;
+  ```
+
+  `jsonb_set` applies to the document as it is in the database when the
+  UPDATE runs, so a change someone made meanwhile to **another** key is
+  kept; a change to **the same** key makes it change 0 rows. The path is a
+  `text[]` of quoted literals, so a key like `odd,key"` is just a key.
+- **`ctrl+x` removes** the place with `#-`, guarded the same way.
+- A NULL document has no keys: it is edited as a whole.
+
+Tested live: a key set while another key changed meanwhile (both kept), the
+same key changed meanwhile (`UPDATE 0`), a nested key, an array element
+replaced by an object, a key with a comma and a quote, and removing an
+element.
 
 ## 13. Floating windows
 
@@ -514,7 +549,7 @@ instead of rewriting the whole value.
 
 ## 14. Not yet, or not at all
 
-- **Not yet:** editing one `jsonb` key, `\copy … from`, xlsx export, connection groups, a
+- **Not yet:** `\copy … from`, xlsx export, connection groups, a
   frozen first column for wide results, the runbook (gated last).
 - **Not at all:** embedding vim or psql, a schema designer, charts, plugins,
   mouse support, a second keymap.
