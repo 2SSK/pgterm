@@ -36,7 +36,7 @@ func TestCancel(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		_, err := conn.Query(ctx, "SELECT pg_sleep(10)")
+		_, err := conn.Query(ctx, "SELECT pg_sleep(10)", 0)
 		done <- err
 	}()
 	time.Sleep(200 * time.Millisecond)
@@ -51,7 +51,7 @@ func TestCancel(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("cancel did not stop the query")
 	}
-	if _, err := conn.Query(ctx, "SELECT 1"); err != nil {
+	if _, err := conn.Query(ctx, "SELECT 1", 0); err != nil {
 		t.Errorf("session unusable after cancel: %v", err)
 	}
 }
@@ -72,13 +72,13 @@ func TestWriteModeAndTransactions(t *testing.T) {
 	if conn.TxStatus() != TxOpen {
 		t.Fatalf("after BEGIN status = %c", conn.TxStatus())
 	}
-	if _, err := conn.Query(ctx, "CREATE TEMP TABLE pgterm_tx (a int)"); err != nil {
+	if _, err := conn.Query(ctx, "CREATE TEMP TABLE pgterm_tx (a int)", 0); err != nil {
 		t.Fatalf("write mode must allow writes: %v", err)
 	}
 	if err := conn.Rollback(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Query(ctx, "SELECT * FROM pgterm_tx"); code(err) != "42P01" {
+	if _, err := conn.Query(ctx, "SELECT * FROM pgterm_tx", 0); code(err) != "42P01" {
 		t.Errorf("rollback must undo the CREATE, got %v", err)
 	}
 
@@ -86,7 +86,7 @@ func TestWriteModeAndTransactions(t *testing.T) {
 		if err := conn.Begin(ctx); err != nil {
 			t.Fatal(err)
 		}
-		_, _ = conn.Query(ctx, "SELECT * FROM pgterm_missing")
+		_, _ = conn.Query(ctx, "SELECT * FROM pgterm_missing", 0)
 		if conn.TxStatus() != TxFailed {
 			t.Fatalf("status = %c, want E", conn.TxStatus())
 		}
@@ -102,7 +102,7 @@ func TestWriteModeAndTransactions(t *testing.T) {
 	if err := conn.SetWrite(ctx, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := conn.Query(ctx, "CREATE TEMP TABLE pgterm_ro (a int)"); code(err) != "25006" {
+	if _, err := conn.Query(ctx, "CREATE TEMP TABLE pgterm_ro (a int)", 0); code(err) != "25006" {
 		t.Errorf("back in read mode, want 25006, got %v", err)
 	}
 }

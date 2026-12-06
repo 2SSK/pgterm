@@ -38,7 +38,7 @@ func (m *Model) remember(msg queryDoneMsg) tea.Cmd {
 	case msg.err != nil:
 		e.Error = errorText(msg.err)
 	case len(msg.result.Columns) > 0:
-		e.Rows = len(msg.result.Rows)
+		e.Rows, e.More = len(msg.result.Rows), msg.result.More
 	default:
 		e.Tag = msg.result.Tag
 	}
@@ -83,6 +83,8 @@ func historyDetail(e history.Entry) string {
 		parts = append(parts, e.Error)
 	case e.Tag != "":
 		parts = append(parts, e.Tag)
+	case e.More:
+		parts = append(parts, fmt.Sprintf("%d+ rows", e.Rows))
 	default:
 		parts = append(parts, fmt.Sprintf("%d rows", e.Rows))
 	}

@@ -2,9 +2,11 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgproto3"
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
@@ -19,20 +21,85 @@ func typeName(oid uint32) string {
 	return strconv.FormatUint(uint64(oid), 10)
 }
 
-// Query runs one statement with the extended protocol. Several statements in
-// sql are refused by the server (42601).
-func (db *DB) Query(ctx context.Context, sql string) (Result, error) {
-	return read(db.conn.ExecParams(ctx, sql, nil, nil, nil, nil))
+// Query runs one statement with the extended protocol and keeps at most
+// limit rows (0: all). The limit goes to the server in the Execute message,
+// as JDBC's fetch size and psql's FETCH_COUNT do: the server stops producing
+// rows there and drops the rest at Sync. Nothing is cancelled, so an open
+// transaction is untouched, and a statement that writes (UPDATE … RETURNING)
+// still runs to completion: only what is shown is cut. Result.More reports
+// rows left behind.
+//
+// Several statements in sql are refused by the server (42601).
+func (db *DB) Query(ctx context.Context, sql string, limit int) (Result, error) {
+	fe := db.conn.Frontend()
+	fe.SendParse(&pgproto3.Parse{Query: sql})
+	fe.SendBind(&pgproto3.Bind{})
+	fe.SendDescribe(&pgproto3.Describe{ObjectType: 'P'})
+	maxRows := uint32(0)
+	if limit > 0 {
+		maxRows = uint32(limit) + 1 // one more tells whether more exist
+	}
+	fe.SendExecute(&pgproto3.Execute{MaxRows: maxRows})
+	fe.SendSync(&pgproto3.Sync{})
+	if err := fe.Flush(); err != nil {
+		return Result{}, fmt.Errorf("send query: %w", err)
+	}
+
+	var (
+		res    Result
+		resErr error
+	)
+	for {
+		msg, err := db.conn.ReceiveMessage(ctx)
+		if err != nil {
+			return Result{}, err // the connection is gone
+		}
+		switch msg := msg.(type) {
+		case *pgproto3.RowDescription:
+			res.Columns = make([]string, len(msg.Fields))
+			res.Types = make([]string, len(msg.Fields))
+			for i, f := range msg.Fields {
+				res.Columns[i] = string(f.Name)
+				res.Types[i] = typeName(f.DataTypeOID)
+			}
+		case *pgproto3.DataRow:
+			if limit > 0 && len(res.Rows) == limit {
+				res.More = true
+				continue
+			}
+			res.Rows = append(res.Rows, copyRow(msg.Values))
+		case *pgproto3.CommandComplete:
+			res.Tag = string(msg.CommandTag)
+		case *pgproto3.CopyInResponse:
+			// COPY … FROM STDIN waits for data pgterm does not have; refuse
+			// it so the server ends the statement instead of waiting.
+			fe.Send(&pgproto3.CopyFail{Message: "pgterm sends no data for COPY FROM STDIN"})
+			if err := fe.Flush(); err != nil {
+				return Result{}, fmt.Errorf("refuse COPY: %w", err)
+			}
+		case *pgproto3.ErrorResponse:
+			resErr = pgconn.ErrorResponseToPgError(msg)
+		case *pgproto3.ReadyForQuery:
+			if resErr != nil {
+				return Result{}, resErr
+			}
+			return res, nil
+		}
+	}
 }
 
 // Batch runs several statements with the simple protocol and returns the
-// last statement's result. Outside an explicit transaction the server runs
-// the batch as one implicit transaction: an error rolls back all of it.
-func (db *DB) Batch(ctx context.Context, sql string) (Result, error) {
+// last statement's result, keeping at most limit of its rows (0: all). The
+// simple protocol cannot stop the server early, so rows past the limit are
+// read and dropped: memory stays bounded, the transfer does not.
+//
+// Outside an explicit transaction the server runs the batch as one implicit
+// transaction: an error rolls back all of it.
+func (db *DB) Batch(ctx context.Context, sql string, limit int) (Result, error) {
 	mrr := db.conn.Exec(ctx, sql)
 	var last Result
 	for mrr.NextResult() {
-		res, err := read(mrr.ResultReader())
+		res, err := read(mrr.ResultReader(), limit)
 		if err != nil {
 			_ = mrr.Close()
 			return Result{}, err
@@ -45,33 +112,38 @@ func (db *DB) Batch(ctx context.Context, sql string) (Result, error) {
 	return last, nil
 }
 
-// read copies every value before advancing: the reader reuses its buffers.
-// NULL stays nil and an empty value stays a non-nil empty slice.
-func read(rr *pgconn.ResultReader) (Result, error) {
+// read keeps the first limit rows (0: all) and drops the rest.
+func read(rr *pgconn.ResultReader, limit int) (Result, error) {
 	fields := rr.FieldDescriptions()
-	columns := make([]string, len(fields))
-	names := make([]string, len(fields))
+	res := Result{Columns: make([]string, len(fields)), Types: make([]string, len(fields))}
 	for i, field := range fields {
-		columns[i] = field.Name
-		names[i] = typeName(field.DataTypeOID)
+		res.Columns[i] = field.Name
+		res.Types[i] = typeName(field.DataTypeOID)
 	}
-
-	var rows [][][]byte
 	for rr.NextRow() {
-		values := rr.Values()
-		row := make([][]byte, len(values))
-		for i, value := range values {
-			if value != nil {
-				row[i] = make([]byte, len(value))
-				copy(row[i], value)
-			}
+		if limit > 0 && len(res.Rows) == limit {
+			res.More = true
+			continue
 		}
-		rows = append(rows, row)
+		res.Rows = append(res.Rows, copyRow(rr.Values()))
 	}
-
 	tag, err := rr.Close()
 	if err != nil {
 		return Result{}, err
 	}
-	return Result{Columns: columns, Types: names, Rows: rows, Tag: tag.String()}, nil
+	res.Tag = tag.String()
+	return res, nil
+}
+
+// copyRow copies every value: the reader reuses its buffers. NULL stays nil
+// and an empty value stays a non-nil empty slice.
+func copyRow(values [][]byte) [][]byte {
+	row := make([][]byte, len(values))
+	for i, value := range values {
+		if value != nil {
+			row[i] = make([]byte, len(value))
+			copy(row[i], value)
+		}
+	}
+	return row
 }

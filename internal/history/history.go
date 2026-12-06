@@ -30,6 +30,7 @@ type Entry struct {
 	SQL      string    `json:"sql"`
 	Millis   int64     `json:"ms"`
 	Rows     int       `json:"rows,omitempty"` // for a result with columns
+	More     bool      `json:"more,omitempty"` // the row limit cut it: Rows is a minimum
 	Tag      string    `json:"tag,omitempty"`  // otherwise, e.g. "UPDATE 3"
 	Error    string    `json:"error,omitempty"`
 }

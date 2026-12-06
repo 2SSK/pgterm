@@ -149,7 +149,7 @@ func TestTunnel(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		res, err := conn.Query(ctx, "select 1")
+		res, err := conn.Query(ctx, "select 1", 0)
 		if err != nil || string(res.Rows[0][0]) != "1" {
 			t.Fatalf("query through the tunnel: %v", err)
 		}

@@ -32,6 +32,7 @@ type Main struct {
 	NullString        string `toml:"null_string"`
 	DefaultConnection string `toml:"default_connection"`
 	HistorySize       int    `toml:"history_size"` // entries kept per connection; 0: no history
+	RowLimit          int    `toml:"row_limit"`    // rows kept per result; 0: all
 }
 
 type Editor struct {
@@ -60,7 +61,7 @@ type SSH struct {
 
 // Default is the configuration with no file.
 func Default() Config {
-	return Config{Main: Main{Theme: "tokyonight", NullString: "NULL", HistorySize: 10000}}
+	return Config{Main: Main{Theme: "tokyonight", NullString: "NULL", HistorySize: 10000, RowLimit: 1000}}
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/pgterm/config.toml, else
@@ -104,6 +105,9 @@ func (c Config) validate() error {
 	th, err := theme.ByName(c.Main.Theme)
 	if err != nil {
 		return fmt.Errorf("[main] %w", err)
+	}
+	if c.Main.RowLimit < 0 {
+		return fmt.Errorf("[main] row_limit %d: use 0 to load every row", c.Main.RowLimit)
 	}
 	if c.Main.HistorySize < 0 {
 		return fmt.Errorf("[main] history_size %d: use 0 to keep no history", c.Main.HistorySize)
@@ -206,6 +210,11 @@ const Template = `# pgterm configuration.
 
 # The connection to open when pgterm is started without one.
 # default_connection = "local"
+
+# Rows loaded per result. The server stops there, so a huge SELECT stays
+# quick and small; :all runs the statement again without the limit.
+# 0 loads every row.
+# row_limit = 1000
 
 # Statements kept in each connection's history (space h), newest first.
 # 0 keeps no history.

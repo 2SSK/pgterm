@@ -28,6 +28,7 @@ type fakeDB struct {
 	queryErr error
 	query    string
 	batch    string
+	limit    int // the row limit of the last run
 	calls    int
 	log      []string // Begin, Commit, Rollback, SetWrite, Cancel, Query
 	tx       db.TxStatus
@@ -49,13 +50,13 @@ func (f *fakeDB) ran(sql string) (db.Result, error) {
 	return f.result, f.queryErr
 }
 
-func (f *fakeDB) Query(_ context.Context, sql string) (db.Result, error) {
-	f.query = sql
+func (f *fakeDB) Query(_ context.Context, sql string, limit int) (db.Result, error) {
+	f.query, f.limit = sql, limit
 	return f.ran(sql)
 }
 
-func (f *fakeDB) Batch(_ context.Context, sql string) (db.Result, error) {
-	f.batch = sql
+func (f *fakeDB) Batch(_ context.Context, sql string, limit int) (db.Result, error) {
+	f.batch, f.limit = sql, limit
 	return f.ran(sql)
 }
 
@@ -1895,7 +1896,7 @@ func TestHelpWindow(t *testing.T) {
 			all.WriteString(b.keys + " " + b.more + " ")
 		}
 		for _, key := range []string{"ctrl+enter", "ctrl+c", ":fmt", `\dt`, `\x`, "space w", ":rw", ":ro", ":commit", ":rollback",
-			`\c`, "space c", "space q", "space h", "space s", ":ws", "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
+			`\c`, "space c", "space q", "space h", "space s", ":ws", ":all", "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
 			if !strings.Contains(all.String(), key) {
 				t.Errorf("%q is not in the ? window", key)
 			}
@@ -2243,4 +2244,31 @@ func TestSaveStatement(t *testing.T) {
 			t.Errorf("message = %q", m.message)
 		}
 	})
+}
+
+func TestRowLimit(t *testing.T) {
+	f := &fakeDB{result: db.Result{Columns: []string{"g"}, Rows: [][][]byte{{[]byte("1")}, {[]byte("2")}, {[]byte("3")}}, More: true}}
+	h := &fakeHistory{}
+	m := New(f, Options{Label: "local · me@h:5432/app", RowLimit: 3, History: h})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 140, Height: 30})
+	m.tab().ed.SetValue("select g from big")
+
+	m, cmd := update(t, m, ctrlR)
+	m, cmd = update(t, m, done(t, cmd))
+	m = apply(t, m, cmd)
+	if f.limit != 3 {
+		t.Errorf("the row limit goes to the database: %d", f.limit)
+	}
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "first 3 rows · more not loaded · :all loads every row") {
+		t.Errorf("the footer says the result was cut:\n%s", v)
+	}
+	if e := h.entries[0]; e.Rows != 3 || !e.More || !strings.Contains(historyDetail(e), "3+ rows") {
+		t.Errorf("history knows it was cut: %+v", e)
+	}
+
+	m, cmd = ex(t, m, "all")
+	_ = done(t, cmd)
+	if f.limit != 0 || f.query != "select g from big" {
+		t.Errorf(":all runs the statement again with no limit: limit=%d query=%q", f.limit, f.query)
+	}
 }

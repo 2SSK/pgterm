@@ -96,7 +96,7 @@ func TestQueriesRun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			res, err := conn.Query(ctx, cmd.SQL)
+			res, err := conn.Query(ctx, cmd.SQL, 0)
 			if err != nil {
 				t.Fatalf("query failed: %v\n%s", err, cmd.SQL)
 			}
@@ -108,7 +108,7 @@ func TestQueriesRun(t *testing.T) {
 
 	t.Run(`\d of a missing relation is 42P01`, func(t *testing.T) {
 		cmd, _ := Parse(`\d pgterm_missing`)
-		_, err := conn.Query(ctx, cmd.SQL)
+		_, err := conn.Query(ctx, cmd.SQL, 0)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "42P01" {
 			t.Errorf("err = %v", err)
@@ -116,7 +116,7 @@ func TestQueriesRun(t *testing.T) {
 	})
 	t.Run(`\d pg_database lists its columns`, func(t *testing.T) {
 		cmd, _ := Parse(`\d pg_database`)
-		res, _ := conn.Query(ctx, cmd.SQL)
+		res, _ := conn.Query(ctx, cmd.SQL, 0)
 		if len(res.Rows) == 0 || string(res.Rows[0][0]) != "oid" {
 			t.Errorf("rows = %q", res.Rows)
 		}

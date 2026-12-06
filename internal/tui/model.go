@@ -27,8 +27,8 @@ import (
 )
 
 type database interface {
-	Query(ctx context.Context, sql string) (db.Result, error)
-	Batch(ctx context.Context, sql string) (db.Result, error)
+	Query(ctx context.Context, sql string, limit int) (db.Result, error)
+	Batch(ctx context.Context, sql string, limit int) (db.Result, error)
 	Cancel(ctx context.Context) error
 	SetWrite(ctx context.Context, write bool) error
 	Begin(ctx context.Context) error
@@ -152,6 +152,7 @@ type Model struct {
 	hentries  []history.Entry // what the history window lists
 	runSQL    string          // the text of the run in progress, for history
 	stmt      *statement      // captured by space s for :ws
+	rowLimit  int             // rows kept per result; 0: all
 	helpOpen  bool
 	leader    bool // Space was pressed in normal mode: the next key is a command
 
@@ -194,6 +195,7 @@ type Options struct {
 	Store     saver               // saves tabs; nil: not saved
 	Library   queries             // saved queries; nil: none
 	History   recorder            // this connection's history; nil: off
+	RowLimit  int                 // rows kept per result; 0: all
 	Theme     theme.Theme         // zero value: tokyonight
 
 	NullString     string // how NULL reads in results; "" is "NULL"
@@ -221,7 +223,7 @@ func New(d database, o Options) Model {
 		db: d, label: o.Label, st: newStyles(o.Theme, o.NullString), cmdline: ti,
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
-		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), hwin: newHistoryWindow(), hist: o.History,
+		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), rowLimit: o.RowLimit, hwin: newHistoryWindow(), hist: o.History,
 		connStore: o.ConnStore,
 	}
 	m.restore(o.Workspace)
@@ -734,6 +736,9 @@ func (m *Model) execute(line string) tea.Cmd {
 		m.closeTab(true)
 	case "w", "w!":
 		return m.saveQuery(arg, name == "w!", false)
+	case "all":
+		m.focus = paneEditor
+		return m.runLimit(0)
 	case "ws", "ws!":
 		return m.saveStatement(arg, name == "ws!")
 	case "fmt", "format":
@@ -1047,7 +1052,11 @@ func (m *Model) metaCommand(sql string, statements int) (query string, isMeta bo
 
 // run starts the target SQL off the event loop. One connection means one
 // query at a time, across all tabs.
-func (m *Model) run() tea.Cmd {
+func (m *Model) run() tea.Cmd { return m.runLimit(m.rowLimit) }
+
+// runLimit runs the statement under the cursor (or the selection), keeping
+// at most limit rows; :all runs it with no limit.
+func (m *Model) runLimit(limit int) tea.Cmd {
 	if m.running {
 		if m.runningTab != m.tab().id {
 			m.message = "A query is still running in another tab."
@@ -1091,10 +1100,10 @@ func (m *Model) run() tea.Cmd {
 			}
 		}
 		if n > 1 {
-			done.result, done.err = d.Batch(ctx, sql)
+			done.result, done.err = d.Batch(ctx, sql, limit)
 			done.note = fmt.Sprintf("%d statements ran · last result shown", n)
 		} else {
-			done.result, done.err = d.Query(ctx, sql)
+			done.result, done.err = d.Query(ctx, sql, limit)
 		}
 		done.elapsed, done.tx = time.Since(start), d.TxStatus()
 		return done

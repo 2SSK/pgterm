@@ -68,13 +68,19 @@ func headerText(res db.Result, col int) (name, typ string) {
 // colWidths sizes each column once per result, so widths stay put while the
 // user scrolls. A column fits its header (name and type) and its values, up
 // to the cap.
+// widthSample is how many rows colWidths measures.
+const widthSample = 1000
+
 func (st styles) colWidths(res db.Result) []int {
 	w := make([]int, len(res.Columns))
 	for i := range res.Columns {
 		name, typ := headerText(res, i)
 		w[i] = ansi.StringWidth(name) + 1 + ansi.StringWidth(typ)
 	}
-	for _, row := range res.Rows {
+	// The first rows decide the widths: measuring every cell of a large
+	// result would freeze the screen (10 s for 250,000 rows). A wider value
+	// further down is cut with … like any long value; ⏎ shows it whole.
+	for _, row := range res.Rows[:min(len(res.Rows), widthSample)] {
 		for i := range w {
 			if i < len(row) {
 				text, _ := st.cellText(row[i])
@@ -261,6 +267,11 @@ func (st styles) footer(res db.Result, c gridCursor, v gridView) string {
 	left := fmt.Sprintf(" %d rows · %s", rows, v.elapsed.Round(time.Millisecond))
 	if rows == 1 {
 		left = " 1 row · " + v.elapsed.Round(time.Millisecond).String()
+	}
+	if res.More {
+		// The limit cut the result: say so where the count is, so the count
+		// is never mistaken for the whole.
+		left = fmt.Sprintf(" first %d rows · more not loaded · :all loads every row · %s", rows, v.elapsed.Round(time.Millisecond))
 	}
 	right := "ctrl+j browse "
 	if v.focused {

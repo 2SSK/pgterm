@@ -12,6 +12,7 @@ var bindings = []binding{
 	{"Run", "⏎", "Run the statement under the cursor", "In normal mode. The statement under the cursor is bold, the others dim. With a selection, the selection runs."},
 	{"Run", "ctrl+enter", "Run, from any mode", "ctrl+r where the terminal cannot tell ctrl+enter from ⏎."},
 	{"Run", "ctrl+c", "Cancel the running query", "The server stops it with 57014 and the session stays usable. When nothing runs, ctrl+c is :q."},
+	{"Run", ":all", "Run again without the row limit", "Results stop at row_limit (1000) rows: the server stops producing them, so a huge SELECT stays quick. The footer then says more were not loaded; :all runs the statement under the cursor with no limit."},
 	{"Run", "=", "Format the statement", "Also :fmt. Left as it was if formatting would change the query; u undoes it."},
 	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
 	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},

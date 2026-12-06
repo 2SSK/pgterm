@@ -122,6 +122,7 @@ func run(args []string) error {
 		NullString:     cfg.Main.NullString,
 		RelativeNumber: cfg.Editor.RelativeNumber,
 		InsertEscape:   cfg.Editor.InsertEscape,
+		RowLimit:       cfg.Main.RowLimit,
 		Switch:         switcher{sw: sw, tabsDir: tabsDir, hist: hist},
 		ConnStore:      connStore{path: path, sw: sw, tabsDir: tabsDir, hist: hist},
 		Connections:    connections(cfg),

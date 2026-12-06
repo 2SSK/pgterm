@@ -37,25 +37,25 @@ func (db *DB) SetWrite(ctx context.Context, write bool) error {
 	if write {
 		sql = "SET default_transaction_read_only = off"
 	}
-	_, err := db.Query(ctx, sql)
+	_, err := db.Query(ctx, sql, 0)
 	return err
 }
 
 // Begin, Commit and Rollback control the session's transaction.
 func (db *DB) Begin(ctx context.Context) error {
-	_, err := db.Query(ctx, "BEGIN")
+	_, err := db.Query(ctx, "BEGIN", 0)
 	return err
 }
 
 // Commit returns the command tag: ROLLBACK when the server rolled a failed
 // transaction back instead.
 func (db *DB) Commit(ctx context.Context) (string, error) {
-	res, err := db.Query(ctx, "COMMIT")
+	res, err := db.Query(ctx, "COMMIT", 0)
 	return res.Tag, err
 }
 
 func (db *DB) Rollback(ctx context.Context) error {
-	_, err := db.Query(ctx, "ROLLBACK")
+	_, err := db.Query(ctx, "ROLLBACK", 0)
 	return err
 }
 
@@ -77,7 +77,7 @@ func (db *DB) Databases(ctx context.Context) ([]DatabaseInfo, error) {
             THEN pg_size_pretty(pg_database_size(d.oid)) ELSE '' END,
        pg_encoding_to_char(d.encoding), d.datistemplate, d.datallowconn
   FROM pg_database d
- ORDER BY d.datistemplate, d.datname`)
+ ORDER BY d.datistemplate, d.datname`, 0)
 	if err != nil {
 		return nil, err
 	}

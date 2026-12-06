@@ -44,7 +44,7 @@ func TestQuery(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			result, err := conn.Query(ctx, tt.query)
+			result, err := conn.Query(ctx, tt.query, 0)
 
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Query() error = %v, wantErr = %v", err, tt.wantErr)
@@ -73,7 +73,7 @@ func TestQuery(t *testing.T) {
 	}
 
 	t.Run("NULL and empty string differ", func(t *testing.T) {
-		result, err := conn.Query(ctx, "SELECT NULL As a, '' AS b")
+		result, err := conn.Query(ctx, "SELECT NULL As a, '' AS b", 0)
 		if err != nil {
 			t.Fatalf("Query() error = %v", err)
 		}
@@ -94,7 +94,7 @@ func TestQuery(t *testing.T) {
 	})
 
 	t.Run("session is read-only", func(t *testing.T) {
-		_, err := conn.Query(ctx, "CREATE TABLE pgterm_must_not_exist (id int)")
+		_, err := conn.Query(ctx, "CREATE TABLE pgterm_must_not_exist (id int)", 0)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) {
 			t.Fatalf("want a PostgreSQL error, got %v", err)
@@ -105,7 +105,7 @@ func TestQuery(t *testing.T) {
 	})
 
 	t.Run("application_name is pgterm", func(t *testing.T) {
-		result, err := conn.Query(ctx, "SHOW application_name")
+		result, err := conn.Query(ctx, "SHOW application_name", 0)
 		if err != nil {
 			t.Fatalf("Query() error = %v", err)
 		}
@@ -115,7 +115,7 @@ func TestQuery(t *testing.T) {
 	})
 
 	t.Run("command tag is kept", func(t *testing.T) {
-		result, err := conn.Query(ctx, "SELECT 1 UNION ALL SELECT 2")
+		result, err := conn.Query(ctx, "SELECT 1 UNION ALL SELECT 2", 0)
 		if err != nil {
 			t.Fatalf("Query() error = %v", err)
 		}
@@ -125,7 +125,7 @@ func TestQuery(t *testing.T) {
 	})
 
 	t.Run("statement without rows has no columns", func(t *testing.T) {
-		result, err := conn.Query(ctx, "SET search_path = public")
+		result, err := conn.Query(ctx, "SET search_path = public", 0)
 		if err != nil {
 			t.Fatalf("Query() error = %v", err)
 		}
@@ -135,7 +135,7 @@ func TestQuery(t *testing.T) {
 	})
 
 	t.Run("batch returns the last result", func(t *testing.T) {
-		result, err := conn.Batch(ctx, "SELECT 1 AS a; SELECT 'x' AS b, NULL AS c, '' AS d")
+		result, err := conn.Batch(ctx, "SELECT 1 AS a; SELECT 'x' AS b, NULL AS c, '' AS d", 0)
 		if err != nil {
 			t.Fatalf("Batch() error = %v", err)
 		}
@@ -148,12 +148,12 @@ func TestQuery(t *testing.T) {
 	})
 
 	t.Run("batch error is a server error", func(t *testing.T) {
-		_, err := conn.Batch(ctx, "SELECT 1; SELECT * FROM pgterm_missing_table")
+		_, err := conn.Batch(ctx, "SELECT 1; SELECT * FROM pgterm_missing_table", 0)
 		var pgErr *pgconn.PgError
 		if !errors.As(err, &pgErr) || pgErr.Code != "42P01" {
 			t.Fatalf("want 42P01, got %v", err)
 		}
-		if _, err := conn.Query(ctx, "SELECT 1"); err != nil {
+		if _, err := conn.Query(ctx, "SELECT 1", 0); err != nil {
 			t.Errorf("session unusable after a batch error: %v", err)
 		}
 	})
@@ -169,7 +169,7 @@ func TestQuery(t *testing.T) {
 	})
 
 	t.Run("column types are named", func(t *testing.T) {
-		result, err := conn.Query(ctx, "SELECT 1::int8 AS a, 'x'::text AS b, '{}'::jsonb AS c, now() AS d")
+		result, err := conn.Query(ctx, "SELECT 1::int8 AS a, 'x'::text AS b, '{}'::jsonb AS c, now() AS d", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

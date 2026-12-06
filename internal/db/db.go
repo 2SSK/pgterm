@@ -22,6 +22,7 @@ type Result struct {
 	Types   []string // type name per column, e.g. "int4", "jsonb"; the OID when unknown
 	Rows    [][][]byte
 	Tag     string
+	More    bool // rows past the limit were left behind
 }
 
 // Option adjusts how Connect connects.

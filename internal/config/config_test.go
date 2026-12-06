@@ -95,6 +95,7 @@ func TestLoadRefuses(t *testing.T) {
 		{"password_command is gone", "[connections.x]\nurl = \"postgres://h/d\"\npassword_command = \"x\"\n", "unknown key"},
 		{"password in the url", "[connections.x]\nurl = \"postgres://u:secret@h/db\"\n", "password"},
 		{"password in key=value form", "[connections.x]\nurl = \"host=h password=secret\"\n", "password"},
+		{"negative row_limit", "[main]\nrow_limit = -5\n", "row_limit"},
 		{"negative history_size", "[main]\nhistory_size = -1\n", "history_size"},
 		{"unknown default", "[main]\ndefault_connection = \"nope\"\n", `default_connection "nope"`},
 	}
