@@ -40,6 +40,7 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 | `:rollback` | Roll back; the only way out of `FAILED TRANSACTION` |
 | `space c` | Connections window (also `:conn`, or `\c` alone) |
 | `space p` | Live queries (also `:activity`): a live sheet of the server's processes |
+| `space r` | Runbooks (also `:runbook`): run a `.sql` file step by step in one transaction, see below |
 | `\c name` | Switch database on the same server; your tabs stay |
 | `ctrl+r` | In the connection form and the password window: show or hide the password |
 
@@ -85,6 +86,23 @@ A sheet of the server's processes, like the results: `pid`, `type` (backend type
 
 Signalling another role's session needs superuser or `pg_signal_backend`; the server's refusal is shown as it is. `c` and `K` are pg_activity's keys.
 
+### Runbook
+
+`space r` lists the `.sql` files in `~/.config/pgterm/runbooks`. `⏎` starts
+one (refused in READ, during a transaction, or on the wrong database or
+group). The steps replace the editor; each step's result shows below.
+
+| Key | Does |
+|---|---|
+| `n` | Run the next step (inside its own savepoint). If it fails, it is rolled back alone and stays next; earlier steps stay |
+| `u` | Undo the last done step (again for the one before) |
+| `C` | Commit, once every step is done: lists each step's result, then type `commit` and `⏎` |
+| `A` `q` | Abort: everything rolls back. Asks y/n |
+| `ctrl+j` | Look at the results (`esc` back) |
+| `ctrl+c` | Cancel the running step |
+
+Nothing else runs while a runbook is open: its transaction is the session's.
+
 ### Password window
 
 Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the password, `tab` then `space` ticks or unticks "save it to the keyring", `esc` cancels.
@@ -114,7 +132,7 @@ Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the passwor
 | Key | Does |
 |---|---|
 | `ctrl+j` | Go to the results; `ctrl+k` or `esc` goes back to the editor |
-| `hjkl` | Move between cells (also the arrows); `h` `l` scroll wide results sideways |
+| `hjkl` | Move between cells (also the arrows); `h` `l` scroll wide results sideways, with the first column pinned on the left so every row keeps its id |
 | `0` `$` | First / last column |
 | `gg` `G` | First / last row |
 | `ctrl+d` `ctrl+u` | Half a page down / up |
@@ -188,4 +206,5 @@ Text objects, after `d` `c` `y` or in visual mode: `iw` `aw` `iW` `aW`,
 | Key | Does |
 |---|---|
 | `?` | Keybindings (also `:help`): type to filter |
+| `alt+backspace` | In any text box (form, filters, `:` line, password): delete the word before the cursor (also `ctrl+w`); `alt+d` the word after. A word is letters, digits and `_`, so in a URL it stops at `:` `/` `@` |
 | `:qa` | Quit |

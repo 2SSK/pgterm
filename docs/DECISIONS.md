@@ -148,6 +148,12 @@ check the text and the cursor, case by case.
   The footer says `first 1000 rows · more not loaded`; `:all` runs again
   without a limit. A sort, or `generate_series` in `FROM`, still does its
   work first: no client can stop that early.
+- **Scrolled sideways, the first column stays pinned** on the left, after a
+  thin `│`, so every row keeps its identity (usually an id) while you read
+  columns further right; DataGrip and DBeaver let you pin columns by hand,
+  pgterm pins the first one automatically. It is capped at 20 characters
+  while pinned so a wide first column cannot crowd out the rest. The live
+  queries sheet gets it too (the pid stays).
 - **Column widths come from the first 1000 rows**: measuring every cell of
   250,000 rows took 10.6 s and froze the screen; 1000 take 50 ms. A wider
   value further down is cut with `…` like any long value.
@@ -169,6 +175,12 @@ check the text and the cursor, case by case.
   refused, never accepted on its own. Database host names are resolved by
   the bastion. Trade-off: `~/.ssh/config` aliases and `ProxyJump` are not
   read.
+- **Groups** (`group = "production"`), like TablePlus's groups and
+  DBeaver's folders: the connections window lists ungrouped connections
+  first, then each group under a `── group` heading, names in order. The
+  form has a group field. Marking production itself is `read_only`; a
+  per-connection colour (TablePlus's tags, DBeaver's connection types) is
+  not added until it is missed.
 - **Switching**: `\c dbname` (same server) and the window. Each named
   connection has its own tabs and history; switching saves the open tabs and
   brings the other connection's. A switch is refused while a query runs or a
@@ -581,11 +593,65 @@ element.
   `ctrl+n`, `ctrl+e`, `ctrl+x` stay free for new, edit, delete.
 - **`?` lists every key**, right-aligned in groups, with a line of detail,
   searchable; a test keeps it and [KEYBINDINGS.md](KEYBINDINGS.md) in step.
+- **Text boxes delete words as shells do.** bubbles' text input breaks
+  words only at spaces, so `alt+backspace` in a URL or a path (no spaces)
+  took the whole line. Every text box goes through one helper,
+  `updateInput`, where a word is letters, digits and `_` (readline's
+  rule): `alt+backspace`/`ctrl+w` deletes the separators before the cursor
+  and the word before them, `alt+d` the next word. Hidden passwords too:
+  the user typed them.
 
-## 14. Not yet, or not at all
+## 14. Runbooks
 
-- **Not yet:** connection groups, a
-  frozen first column for wide results, the runbook (gated last).
+A multi-step change, written down first and run by hand one step at a
+time: stage a table, load a file, update, check, then commit or abort.
+
+- **Nothing quite like it elsewhere.** psql runs a script in one
+  transaction (`--single-transaction`) and can set a hidden savepoint per
+  statement (`ON_ERROR_ROLLBACK`); DBeaver and DataGrip run scripts with an
+  error policy (stop and roll back, stop and commit, ignore); notebooks run
+  cells one at a time, each on its own; migration tools (Flyway, Liquibase,
+  Bytebase) keep reviewed files and a record but run all or nothing.
+  pgterm's runbook takes the stepping of a notebook, psql's savepoints and a
+  migration tool's file and log.
+- **The file is the plan** (`-- runbook:`, `-- database:`, optional
+  `-- group:`, `-- step:` …; [Backend Schema §4](BACKEND_SCHEMA.md#4-runbooks)).
+  It is validated whole before anything is sent: steps cannot hold
+  `BEGIN`/`COMMIT`/`ROLLBACK`/`SAVEPOINT`/`RELEASE`, statements that cannot
+  run in a transaction, or psql meta-commands; a `-- load:` file must exist.
+  Its SHA-256 goes in the log, and a change on disk mid-run is refused.
+- **Where it may run**: the session must be WRITE with no transaction open;
+  `current_database()` must equal `-- database:`; and when the file names
+  `-- group: production`, the connection's group must too, since a database
+  name alone does not tell a local `app` from production's.
+- **One transaction, a savepoint per step.** `BEGIN` at start; each step
+  runs inside `SAVEPOINT s<n>`. A failing step is rolled back to its
+  savepoint automatically (`ROLLBACK TO` + `RELEASE`), so it alone is
+  undone and can be fixed and run again; `u` does the same to the last done
+  step. `A` rolls back everything.
+- **Commit is typed.** `C` works only when every step is done, lists each
+  step's command tag and how long the transaction has been open, and needs
+  the word `commit`. The commit intent is written to disk (fsync) before
+  `COMMIT` is sent. A `COMMIT` the server answers with `ROLLBACK` is
+  reported as nothing saved, never as committed; a connection lost during
+  `COMMIT` is logged `unknown`.
+- **Steps come only from the file** (D2), so the log plus the file's hash
+  is the record of what ran. **No `-- expect:` checks yet** (D3): a check
+  step's result is shown, and you read it before `C`. **`-- load:` is in**
+  (D4), using the same streaming `CopyFrom` as `\copy … from`.
+- **Nothing else runs meanwhile.** The transaction belongs to the session,
+  so while a runbook is open only its keys work: no typing, no `:` line, no
+  tab switching. Results can still be read (`ctrl+j`).
+- **The log** is JSON Lines in `~/.local/state/pgterm/runbooks`, `0600`:
+  step names, command tags, SQLSTATEs, timings, the hash. Never SQL text,
+  values or error details.
+- Tested live: a failed step rolled back alone, undo of a load, abort
+  undoing a `CREATE TABLE`, commit, a `COMMIT` answered with `ROLLBACK`,
+  a file changed mid-run, and a log holding no SQL or values.
+
+## 15. Not yet, or not at all
+
+- **Not yet:** `-- expect:` checks in runbooks; then hardening and release.
 - **Not at all:** embedding vim or psql, a schema designer, charts, plugins,
   mouse support, a second keymap.
 

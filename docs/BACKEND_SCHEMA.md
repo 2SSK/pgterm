@@ -25,6 +25,7 @@ url = "postgres://me@localhost:5432/app"
 [connections.prod]
 url = "postgres://app@db.internal:5432/app?sslmode=verify-full&sslrootcert=/etc/ssl/db-ca.pem"
 
+group = "production"            # optional: a heading in the connections window
 read_only = true                # optional: :rw and space w are refused
 
 [connections.prod.ssh]          # optional tunnel through a bastion
@@ -50,7 +51,7 @@ key = "~/.ssh/id_ed25519"       # optional: without it, the ssh-agent
 | `<state>/tabs/<connection>.json` | Open tabs (name, SQL, linked saved query) per connection name, or per `user@host_port_db` for a URL | `0600`, dir `0700` |
 | `<state>/history/<connection>.jsonl` | Every statement run: one JSON object per line (`time`, `db`, `sql`, `ms`, `rows` or `tag`, `error`), appended as each run ends; results are never stored. The newest `history_size` (default 10000) are kept: at start-up a file a fifth over is rewritten atomically with the newest. Renamed and deleted with its connection | `0600`, dir `0700` |
 | Exports (`:export`, `\copy`) | Where you name them, relative to where pgterm started; `~/` is home. Written to a temporary file then renamed; never replace an existing file (`:export!` does) | `0600` |
-| `<config>/runbooks/*.sql` | Runbooks (assumed location; SCOPE does not name one) | user-owned |
+| `<config>/runbooks/*.sql` | Runbooks | user-owned |
 | `<state>/history` | Last 1,000 editor runs, JSON Lines; input starting with a space is not recorded | `0600` |
 | `<state>/runbooks/<stem>-<YYYYMMDD-HHMMSS>.log` | Runbook log | `0600` |
 | `<state>/debug.log` | Only with `-v` | `0600` |
@@ -85,14 +86,16 @@ select sku from products where code is null;
 | Marker | Rule |
 |---|---|
 | `-- runbook: <name>` | Required, once, before the first step |
-| `-- database: <name>` | Required, once, before the first step; must equal `current_database()` (Q6) |
+| `-- database: <name>` | Required, once, before the first step; must equal `current_database()` |
+| `-- group: <name>` | Optional, once, before the first step; the connection's `group` must equal it (`production`), so a runbook for prod refuses a local `app` of the same name |
 | `-- step: <name>` | Starts a step that runs until the next marker or end of file. At least one step; names unique; a step must contain SQL or one `-- load:` |
-| `-- load: <file.csv> -> <table> (csv[, header])` | **D4.** Path relative to the runbook file; target table must exist (a temp table from an earlier step is fine). If D4 is "no", this marker is a validation error |
+| `-- load: <file.csv> -> <table> (csv, header)` | Streams the file into the table with `COPY … FROM STDIN`. Path relative to the runbook file, checked when the file is opened. Options are COPY's (`csv`, `header`, `delimiter ';'`, …). A step holds either SQL or one `-- load:` |
 
 - Markers are full-line comments starting at column 0; anything else is SQL. Text before the first step other than markers and comments is an error.
 - A step may hold several statements. Refused inside steps: `BEGIN`, `COMMIT`, `ROLLBACK`, `SAVEPOINT`, `RELEASE`, `VACUUM`, `CONCURRENTLY`, `CREATE/DROP DATABASE`, `ALTER SYSTEM`.
 - Temp tables should be `on commit drop`; otherwise a second run in the same tab fails with "already exists".
-- `-- expect:` (D3) is not a marker unless D3 says so.
+- `-- expect:` is not a marker (D3).
+- Runbooks live in `<config>/runbooks/*.sql`, listed by their `-- runbook:` name.
 
 ## 5. Runbook log
 

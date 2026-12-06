@@ -137,16 +137,16 @@ These are targets, not measurements.
 | # | Question | Status |
 |---|---|---|
 | D1 | Every query in a transaction: reads too, or only from the first write? | **Decided** (layer 3): the transaction follows the mode. READ runs autocommit (the server refuses writes anyway, so there is nothing to commit and no lock is held); WRITE opens a transaction at the first statement. No SQL classification needed |
-| D2 | Runbook: steps only from the file, or extra steps typed mid-runbook? | **OPEN** · Recommendation: file only; the log then matches a reviewable file |
-| D3 | Runbook: can a check step block commit (`-- expect: 0 rows`)? | **OPEN** · Recommendation: not in the first runbook version; the commit dialog lists every step's command tag. Add once real runbooks show which checks recur |
-| D4 | Runbook CSV loading (`-- load:` via pgconn `CopyFrom`) in the first version? | **OPEN** · Recommendation: a separate sub-layer after the core runbook works; the demo's example depends on it, so decide when the runbook gate opens (layer 11) |
+| D2 | Runbook: steps only from the file, or extra steps typed mid-runbook? | **Decided: file only**; the log then matches a reviewable file |
+| D3 | Runbook: can a check step block commit (`-- expect: 0 rows`)? | **Decided: not in the first version**; the commit dialog lists every step's command tag. Add once real runbooks show which checks recur |
+| D4 | Runbook CSV loading (`-- load:` via pgconn `CopyFrom`) in the first version? | **Decided: in** — `\copy … from` had already built the streaming load |
 | D5 | Passwords: env var / `~/.pgpass` only, or also typed in the TUI and kept in memory? | **OPEN** · Recommendation: env var and pgpass only (the demo form has only `password_env`) |
 | D6 | Saved queries auto-run: always, or only reads? | **OPEN** · Recommendation: auto-run in READ mode (the server enforces read-only); in WRITE mode paste and ask, regardless of what the SQL looks like |
 | D7 | XLSX library and number cells | **OPEN** · Recommendation: `excelize/v2` stream writer; numeric cells only when the value round-trips exactly, else text |
 | D8 | `\copy` (client-side COPY to and from local files via pgconn `CopyFrom`/`CopyTo`): reverse the non-goal? | **OPEN** · Recommendation: yes, in layer 4, read-only direction (`\copy (query) to file`) first; `from file` needs write mode and follows D1 |
 | – | Remove `pgterm run` | Decided |
 | – | Step-by-step feature is named Runbook | Decided |
-| – | Runbook is the last layer. Gate: the manual `BEGIN` / `SAVEPOINT` / COPY flow done in pgterm about five times on real changes, and a recurring pain named | Decided |
+| – | Runbook is the last feature layer, before release. The usage gate (the manual flow about five times first) was lifted by the author on 2026-12-06 | Decided |
 | – | Run key: `Ctrl+Enter`, with `Ctrl+r` as the fallback in every mode; `Enter` in normal mode from layer 2. Vim redo is not bound | Decided |
 | – | `Ctrl+c`: layer 1 quits; from layer 3 it cancels a running query and behaves like `:q` when idle | Decided |
 | – | Layer 1 connects read-only (`default_transaction_read_only=on`) | Decided |

@@ -165,7 +165,7 @@ Never log passwords, DSNs, SQL text, parameters, PK values, cell values, or erro
 | Q3 | Editor with several statements: what runs? | **Decided:** the statement under the cursor (highlighted), or the visual selection |
 | Q4 | Live queries on a separate connection? | Layer 8 |
 | Q5 | Does `c`/`K` need write mode or a typed prod confirmation? | Layer 8 |
-| Q6 | Is `-- database:` enough, or must a runbook also name a connection or group? | Layer 11 |
+| Q6 | Is `-- database:` enough, or must a runbook also name a connection or group? | **Answered:** `-- database:` required; an optional `-- group:` must match the connection's group |
 | Q7 | Escape spreadsheet formulas in CSV, or export verbatim? | Layer 7 |
 | Q8 | Keys missing from the demo: `$EDITOR`, history (cancel own query is decided: `Ctrl+c`) | Layer 4 |
 
