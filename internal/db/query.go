@@ -59,9 +59,11 @@ func (db *DB) Query(ctx context.Context, sql string, limit int) (Result, error) 
 		case *pgproto3.RowDescription:
 			res.Columns = make([]string, len(msg.Fields))
 			res.Types = make([]string, len(msg.Fields))
+			res.Sources = make([]Source, len(msg.Fields))
 			for i, f := range msg.Fields {
 				res.Columns[i] = string(f.Name)
 				res.Types[i] = typeName(f.DataTypeOID)
+				res.Sources[i] = Source{Table: f.TableOID, Column: int16(f.TableAttributeNumber)}
 			}
 		case *pgproto3.DataRow:
 			if limit > 0 && len(res.Rows) == limit {
@@ -116,10 +118,11 @@ func (db *DB) Batch(ctx context.Context, sql string, limit int) (Result, error) 
 // read keeps the first limit rows (0: all) and drops the rest.
 func read(rr *pgconn.ResultReader, limit int) (Result, error) {
 	fields := rr.FieldDescriptions()
-	res := Result{Columns: make([]string, len(fields)), Types: make([]string, len(fields))}
+	res := Result{Columns: make([]string, len(fields)), Types: make([]string, len(fields)), Sources: make([]Source, len(fields))}
 	for i, field := range fields {
 		res.Columns[i] = field.Name
 		res.Types[i] = typeName(field.DataTypeOID)
+		res.Sources[i] = Source{Table: field.TableOID, Column: int16(field.TableAttributeNumber)}
 	}
 	for rr.NextRow() {
 		if limit > 0 && len(res.Rows) == limit {

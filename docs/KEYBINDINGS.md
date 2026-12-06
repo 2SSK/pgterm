@@ -119,11 +119,25 @@ Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the passwor
 | `gg` `G` | First / last row |
 | `ctrl+d` `ctrl+u` | Half a page down / up |
 | `⏎` | Open the cell: the whole value in a window, JSON indented (`j` `k` scroll, `y` copy, `esc` close) |
+| `e` | Edit the cell: writes an `UPDATE` into the **edits** tab for you to read and run (see below) |
 | `x` | Record view: one row at a time (`j` `k` previous / next row) |
 | `y` | Copy the cell to the clipboard (OSC 52) |
 | `f` | Full-size results |
 
 The bottom line always shows the selected cell in full.
+
+### Editing a cell
+
+`e` opens a small box with the cell's value. `⏎` writes an `UPDATE` into the
+**edits** tab and puts the cursor on it; nothing is sent to the server yet.
+`ctrl+n` sets NULL, `esc` cancels. Then: read it, `:rw` (or `space w`), `⏎`
+runs it inside a transaction, `:commit` or `:rollback`.
+
+A cell is editable only when the result proves its row: the column comes
+straight from a table (not a view or an expression), and the result holds
+that table's whole primary key, each column once. Otherwise pgterm says why.
+If the run changes other than 1 row (the row changed meanwhile, or more
+rows matched), pgterm says so while you can still `:rollback`.
 
 ## Editor (vim)
 

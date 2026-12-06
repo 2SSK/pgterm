@@ -22,7 +22,16 @@ type Result struct {
 	Types   []string // type name per column, e.g. "int4", "jsonb"; the OID when unknown
 	Rows    [][][]byte
 	Tag     string
-	More    bool // rows past the limit were left behind
+	More    bool     // rows past the limit were left behind
+	Sources []Source // where each column came from, as the server reports it
+}
+
+// Source is a column's origin: a table's oid and the column's number in
+// it, or zero for anything computed (an expression, a UNION, a function).
+// For a view it is the view, not the table under it.
+type Source struct {
+	Table  uint32
+	Column int16
 }
 
 // Option adjusts how Connect connects.

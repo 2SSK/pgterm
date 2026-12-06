@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/2SSK/pgterm/internal/db"
+	"github.com/2SSK/pgterm/internal/edit"
 	"github.com/2SSK/pgterm/internal/editor"
 	"github.com/2SSK/pgterm/internal/history"
 	"github.com/2SSK/pgterm/internal/library"
@@ -73,6 +74,12 @@ func (f *fakeDB) CopyTo(_ context.Context, sql string, w io.Writer) (string, err
 }
 
 func (f *fakeDB) PID() int { return 4242 }
+
+// fakeDB's catalog: table 100 is public.orders (id primary key, status).
+func (f *fakeDB) Tables(context.Context, []uint32) (map[uint32]db.Table, error) {
+	return map[uint32]db.Table{100: {Name: "public.orders", Kind: 'r', Key: []int16{1},
+		Columns: map[int16]db.Column{1: {Name: "id"}, 2: {Name: "status"}}}}, nil
+}
 
 func (f *fakeDB) Cancel(context.Context) error { f.log = append(f.log, "Cancel"); return nil }
 
@@ -2539,6 +2546,96 @@ func TestActivityWindow(t *testing.T) {
 		m = runAll(t, m, cmd)
 		if !strings.Contains(box(m), "No second session") {
 			t.Errorf("box:\n%s", box(m))
+		}
+	})
+}
+
+func TestCellEdit(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	f := &fakeDB{result: db.Result{Columns: []string{"id", "status", "n"}, Types: []string{"int4", "text", "int4"},
+		Sources: []db.Source{{Table: 100, Column: 1}, {Table: 100, Column: 2}, {}},
+		Rows:    [][][]byte{{[]byte("7"), []byte("paid"), []byte("1")}}}}
+	m := withSQL(f, "select id, status, 1 as n from orders")
+	m, cmd := update(t, m, ctrlR)
+	m, _ = update(t, m, done(t, cmd))
+	m, _ = update(t, m, ctrlJ, char('l')) // onto status
+
+	m, cmd = update(t, m, char('e'))
+	m = apply(t, m, cmd)
+	if m.cedit == nil {
+		t.Fatalf("e opens the edit window: %q", m.message)
+	}
+	box, _, _ := m.cellEditBox()
+	if b := ansi.Strip(box); !strings.Contains(b, "Edit cell") || !strings.Contains(b, "public.orders.status · id 7") || !strings.Contains(b, "paid") {
+		t.Errorf("window:\n%s", b)
+	}
+	for range 4 {
+		m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyBackspace})
+	}
+	m = typeKeys(t, m, "refunded")
+	m, _ = update(t, m, enter)
+	if m.cedit != nil || m.tab().name != "edits" || m.focus != paneEditor {
+		t.Fatalf("enter writes to the edits tab: tab=%q", m.tab().name)
+	}
+	want := edit.ExpectOneRow + "\nUPDATE ONLY public.orders\n   SET status = 'refunded'\n WHERE id = '7'\n   AND status::text IS NOT DISTINCT FROM 'paid';"
+	if m.tab().ed.Value() != want {
+		t.Errorf("edits tab:\n%s", m.tab().ed.Value())
+	}
+	if sql, _ := m.target(); sql != want {
+		t.Errorf("the cursor is on the UPDATE, so enter runs it: %q", sql)
+	}
+	if !strings.Contains(m.message, ":rw") || !strings.Contains(m.message, ":commit") {
+		t.Errorf("message = %q", m.message)
+	}
+	if v := ansi.Strip(m.View().Content); !strings.Contains(v, "UPDATE ONLY public.orders") || !strings.Contains(v, " WHERE id = '7'") {
+		t.Errorf("the new tab is not scrolled sideways:\n%s", v)
+	}
+
+	t.Run("a second edit goes below the first", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('t')) // back to the query tab
+		m, _ = update(t, m, ctrlJ, char('0'), char('l'))
+		m, cmd := update(t, m, char('e'))
+		m = apply(t, m, cmd)
+		m, _ = update(t, m, ctrl('n'), enter)
+		v := m.tab().ed.Value()
+		if strings.Count(v, "UPDATE ONLY") != 2 || !strings.Contains(v, "SET status = NULL") {
+			t.Errorf("edits tab:\n%s", v)
+		}
+		if sql, _ := m.target(); !strings.Contains(sql, "SET status = NULL") {
+			t.Errorf("the cursor is on the newest: %q", sql)
+		}
+	})
+	t.Run("not editable says why", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('t'))
+		m, _ = update(t, m, ctrlJ, char('$'))
+		m, cmd := update(t, m, char('e'))
+		m = apply(t, m, cmd)
+		if m.cedit != nil || !strings.Contains(m.message, "Not editable: n is computed") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+	t.Run("unchanged writes nothing", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('t'))
+		m, _ = update(t, m, ctrlJ, char('0'), char('l'))
+		m, cmd := update(t, m, char('e'))
+		m = apply(t, m, cmd)
+		m, _ = update(t, m, enter)
+		if !strings.Contains(m.message, "Unchanged") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+	t.Run("a run that changes other than one row is flagged", func(t *testing.T) {
+		f.result = db.Result{Tag: "UPDATE 0"}
+		m, cmd := update(t, m, ctrlR)
+		m, _ = update(t, m, done(t, cmd))
+		if !strings.Contains(m.message, "UPDATE 0: the row changed or went away") {
+			t.Errorf("message = %q", m.message)
+		}
+		f.result = db.Result{Tag: "UPDATE 3"}
+		m, cmd = update(t, m, ctrlR)
+		m, _ = update(t, m, done(t, cmd))
+		if !strings.Contains(m.message, "UPDATE 3: an edit should change 1 row") {
+			t.Errorf("message = %q", m.message)
 		}
 	})
 }

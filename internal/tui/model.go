@@ -32,6 +32,7 @@ type database interface {
 	Batch(ctx context.Context, sql string, limit int) (db.Result, error)
 	CopyTo(ctx context.Context, sql string, w io.Writer) (string, error)
 	PID() int // the server process, to mark this session in the activity window
+	Tables(ctx context.Context, oids []uint32) (map[uint32]db.Table, error)
 	Cancel(ctx context.Context) error
 	SetWrite(ctx context.Context, write bool) error
 	Begin(ctx context.Context) error
@@ -152,6 +153,7 @@ type Model struct {
 	qwin      listWindow      // saved queries
 	hwin      listWindow      // history
 	act       activityWindow  // live queries
+	cedit     *cellEdit       // the edit window, when open
 	hist      recorder        // nil: history is off
 	hentries  []history.Entry // what the history window lists
 	runSQL    string          // the text of the run in progress, for history
@@ -342,6 +344,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		switch {
 		case m.ask != nil:
 			cmd = m.askPaste(msg)
+		case m.cedit != nil:
+			m.cedit.null = false
+			m.cedit.input, cmd = m.cedit.input.Update(msg)
 		case m.win.open && m.win.form != nil:
 			cmd = m.formPaste(msg)
 		case m.win.open:
@@ -379,6 +384,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.message = "Query cancelled."
 			}
 		}
+		if msg.err == nil {
+			m.checkEdit(m.runSQL, msg.result)
+		}
 		cmd = tea.Batch(m.setTx(msg.tx), m.remember(msg))
 
 	case controlMsg:
@@ -408,6 +416,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case exportedMsg:
 		m.exported(msg)
+
+	case editCheckedMsg:
+		cmd = m.editChecked(msg)
 
 	case monitorOpenedMsg, activityMsg, activityTickMsg, signalledMsg:
 		cmd = m.activityUpdate(msg)
@@ -476,6 +487,9 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.ask != nil {
 		return m.askKey(k)
+	}
+	if m.cedit != nil {
+		return m.cellEditKey(k)
 	}
 	if m.win.open {
 		return m.connKey(k)
@@ -947,6 +961,8 @@ func (m *Model) outputKey(key string) tea.Cmd {
 		}
 	case "?":
 		return m.openHelp()
+	case "e":
+		return m.startEdit()
 	case "x":
 		m.record = !m.record
 	case "y":
@@ -1359,6 +1375,9 @@ func (m Model) View() tea.View {
 	if m.ask != nil {
 		overlay(m.askBox())
 	}
+	if m.cedit != nil {
+		overlay(m.cellEditBox())
+	}
 	if m.helpOpen {
 		p := m.help
 		p.hint = m.st.dim.Render(p.hint)
@@ -1378,7 +1397,7 @@ func (m Model) View() tea.View {
 	v.BackgroundColor = m.st.theme.Bg
 	v.ForegroundColor = m.st.theme.Fg
 	switch {
-	case m.win.open || m.helpOpen || m.ask != nil || m.act.open:
+	case m.win.open || m.helpOpen || m.ask != nil || m.act.open || m.cedit != nil:
 		v.Cursor = winCursor
 	case m.cmdActive:
 		if c := m.cmdline.Cursor(); c != nil {

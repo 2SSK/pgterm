@@ -1,0 +1,203 @@
+package tui
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"charm.land/bubbles/v2/textinput"
+	tea "charm.land/bubbletea/v2"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/2SSK/pgterm/internal/db"
+	"github.com/2SSK/pgterm/internal/edit"
+)
+
+// cellEdit is the window that changes one cell (e in the results). It only
+// writes an UPDATE into the edits tab; running it is up to the user, with
+// pgterm's usual read-only and transaction rules.
+type cellEdit struct {
+	target edit.Target
+	row    [][]byte
+	label  string // table.column · key for the title
+	input  textinput.Model
+	null   bool // set the cell to NULL
+}
+
+// editCheckedMsg ends the catalog lookup that proves a cell editable.
+type editCheckedMsg struct {
+	tab    int
+	cur    gridCursor
+	target edit.Target
+	err    error
+}
+
+// editTab is the tab generated UPDATEs go to, one per connection.
+const editTab = "edits"
+
+// startEdit is e on a result cell: it asks the catalog, off the update loop,
+// whether the cell's row can be proven, then opens the edit window.
+func (m *Model) startEdit() tea.Cmd {
+	t := m.tab()
+	res, g := t.result, t.grid
+	switch {
+	case m.running:
+		m.message = "A query is running: wait or ctrl+c, then edit."
+		return nil
+	case len(res.Rows) == 0 || g.row >= len(res.Rows) || g.col >= len(res.Columns):
+		return nil
+	case len(res.Sources) != len(res.Columns):
+		m.message = m.st.err.Render("This result cannot be edited: run the query again.")
+		return nil
+	}
+	seen := map[uint32]bool{}
+	var oids []uint32
+	for _, s := range res.Sources {
+		if s.Table != 0 && !seen[s.Table] {
+			seen[s.Table] = true
+			oids = append(oids, s.Table)
+		}
+	}
+	d, id := m.db, t.id
+	return func() tea.Msg {
+		tables, err := d.Tables(context.Background(), oids)
+		if err != nil {
+			return editCheckedMsg{tab: id, cur: g, err: err}
+		}
+		target, err := edit.Check(res, tables, g.col)
+		return editCheckedMsg{tab: id, cur: g, target: target, err: err}
+	}
+}
+
+func (m *Model) editChecked(msg editCheckedMsg) tea.Cmd {
+	t := m.tabByID(msg.tab)
+	switch {
+	case t == nil || t.id != m.tab().id:
+		return nil
+	case msg.err != nil:
+		var pgErr *pgconn.PgError
+		reason := msg.err.Error() // pgterm's own reason, already a sentence
+		if errors.As(msg.err, &pgErr) {
+			reason = errorText(msg.err)
+		}
+		m.message = m.st.err.Render("Not editable: " + reason)
+		return nil
+	}
+	row := t.result.Rows[msg.cur.row]
+	keys := make([]string, len(msg.target.Keys))
+	for i, k := range msg.target.Keys {
+		keys[i] = k.Name + " " + string(row[k.Col])
+	}
+	ti := textinput.New()
+	ti.Prompt = ""
+	ti.SetVirtualCursor(false)
+	ti.Placeholder = "NULL"
+	value := row[msg.target.Col]
+	ti.SetValue(string(value))
+	ti.CursorEnd()
+	m.cedit = &cellEdit{
+		target: msg.target, row: row, input: ti, null: value == nil,
+		label: msg.target.Table + "." + msg.target.Column + " · " + strings.Join(keys, ", "),
+	}
+	return m.cedit.input.Focus()
+}
+
+func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
+	c := m.cedit
+	switch k.String() {
+	case "esc", "ctrl+c":
+		m.cedit = nil
+		return nil
+	case "ctrl+n":
+		c.null = !c.null
+		return nil
+	case "enter":
+		var value []byte
+		if !c.null {
+			value = []byte(c.input.Value())
+		}
+		sql, err := edit.Update(c.target, c.row, value)
+		switch {
+		case errors.Is(err, edit.ErrUnchanged):
+			m.cedit = nil
+			m.message = "Unchanged: nothing to write."
+			return nil
+		case err != nil:
+			m.cedit = nil
+			m.message = m.st.err.Render(err.Error())
+			return nil
+		}
+		m.cedit = nil
+		m.writeEdit(sql)
+		return nil
+	}
+	c.null = false // typing a value means a value
+	var cmd tea.Cmd
+	c.input, cmd = c.input.Update(k)
+	return cmd
+}
+
+// writeEdit appends sql to the edits tab and puts the cursor on it, so ⏎
+// runs exactly this statement.
+func (m *Model) writeEdit(sql string) {
+	at := -1
+	for i, t := range m.tabs {
+		if t.name == editTab {
+			at = i
+		}
+	}
+	if at < 0 {
+		m.openTab(m.cur+1, editTab)
+		at = m.cur
+	}
+	m.cur, m.focus = at, paneEditor
+	t := m.tab()
+	text := strings.TrimRight(t.ed.Value(), "\n")
+	if text != "" {
+		text += "\n\n"
+	}
+	t.ed.SetValue(text + sql)
+	m.layout()                                      // a new tab's editor gets its size before the cursor moves, or it scrolls sideways
+	t.ed.Key(tea.KeyPressMsg{Code: 'G', Text: "G"}) // onto the new statement
+	m.message = "UPDATE written to the edits tab: read it, :rw, ⏎ runs it, then :commit or :rollback."
+}
+
+// checkEdit warns when a statement pgterm wrote ran but did not change
+// exactly one row.
+func (m *Model) checkEdit(sql string, res db.Result) {
+	if !strings.Contains(sql, edit.ExpectOneRow) || res.Tag == "UPDATE 1" || res.Tag == "" {
+		return
+	}
+	switch {
+	case res.Tag == "UPDATE 0":
+		m.message = m.st.warn.Render("UPDATE 0: the row changed or went away since you loaded it.") + " Run the query again and edit the fresh value."
+	case m.tx != db.TxIdle:
+		m.message = m.st.err.Render(fmt.Sprintf("%s: an edit should change 1 row.", res.Tag)) + " :rollback undoes it."
+	default:
+		m.message = m.st.err.Render(fmt.Sprintf("%s: an edit should change 1 row, and it is committed.", res.Tag))
+	}
+}
+
+// cellEditBox draws the edit window and where its cursor goes.
+func (m Model) cellEditBox() (box string, cx, cy int) {
+	c := m.cedit
+	w := min(max(m.width*60/100, 50), m.width)
+	in := c.input
+	in.SetWidth(max(w-6, 10))
+	value := in.View()
+	if c.null {
+		value = m.st.null.Render(m.st.nullText) + m.st.dim.Render("  (type to replace)")
+	}
+	lines := []string{"", m.st.dim.Render(c.label), "", value, ""}
+	box = m.st.frame(w, len(lines)+2, m.st.header.Render("Edit cell"), "",
+		m.st.dim.Render("⏎ write the UPDATE · ctrl+n NULL · esc cancel"), "", lines)
+	if c.null {
+		return box, -1, 0
+	}
+	cx, cy = 2, 4
+	if cur := c.input.Cursor(); cur != nil {
+		cx += cur.X
+	}
+	return box, cx, cy
+}
