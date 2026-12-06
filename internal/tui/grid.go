@@ -141,10 +141,24 @@ func fitCursor(c gridCursor, rows int, widths []int, width, height int) gridCurs
 		c.left = c.col
 	}
 	g := gutterWidth(rows)
-	for c.left < c.col && c.col >= c.left+colsFit(widths, c.left, width, g) {
+	for c.left < c.col && c.col >= c.left+colsFit(widths, c.left, width, g+pinnedWidth(widths, c.left+1)) {
 		c.left++
 	}
 	return c
+}
+
+// frozenMax caps the first column while it is pinned, so a wide first
+// column cannot crowd out the rest.
+const frozenMax = 20
+
+// pinnedWidth is the room the first column takes when the view starts at
+// column left: scrolled right, it stays pinned on the left so every row
+// keeps its identity (usually an id); otherwise nothing.
+func pinnedWidth(widths []int, left int) int {
+	if left <= 0 || len(widths) == 0 {
+		return 0
+	}
+	return min(widths[0], frozenMax) + colGap + 1 // " │ " instead of the gap
 }
 
 // line builds one full-width row of the sheet. Every segment carries the
@@ -196,10 +210,32 @@ func (st styles) grid(v gridView) string {
 	n := visibleRows(v.height)
 	gap := strings.Repeat(" ", colGap)
 
+	// Scrolled right, the first column stays pinned on the left, cut to
+	// frozenMax, with a rule after it.
+	widths := v.widths
+	pinned := c.left > 0 && len(widths) > 0
+	if pinned {
+		widths = append([]int{}, v.widths...)
+		widths[0] = min(widths[0], frozenMax)
+	}
 	var cols []int
-	for col, used := c.left, g; col < len(res.Columns) && used < v.width; col++ {
+	used := g
+	if pinned {
+		cols = append(cols, 0)
+		used += pinnedWidth(v.widths, c.left)
+	}
+	for col := c.left; col < len(res.Columns) && used < v.width; col++ {
 		cols = append(cols, col)
-		used += v.widths[col] + colGap
+		used += widths[col] + colGap
+	}
+	after := func(col int, l *line) {
+		if pinned && col == 0 {
+			l.add(" ", lipgloss.NewStyle())
+			l.add("│", st.border)
+			l.add(" ", lipgloss.NewStyle())
+			return
+		}
+		l.add(gap, lipgloss.NewStyle())
 	}
 
 	out := make([]string, 0, v.height)
@@ -208,7 +244,7 @@ func (st styles) grid(v gridView) string {
 	h.add(strings.Repeat(" ", g), lipgloss.NewStyle())
 	for _, col := range cols {
 		name, typ := headerText(res, col)
-		w := v.widths[col]
+		w := widths[col]
 		name = ansi.Truncate(name, w, "…")
 		rest := w - ansi.StringWidth(name)
 		h.add(name, st.header)
@@ -217,7 +253,8 @@ func (st styles) grid(v gridView) string {
 			h.add(" "+typ, st.dim)
 			rest -= 1 + ansi.StringWidth(typ)
 		}
-		h.add(strings.Repeat(" ", rest)+gap, lipgloss.NewStyle())
+		h.add(strings.Repeat(" ", rest), lipgloss.NewStyle())
+		after(col, &h)
 	}
 	out = append(out, h.String(v.width))
 
@@ -243,7 +280,7 @@ func (st styles) grid(v gridView) string {
 				val = row[col]
 			}
 			text, null := st.cellText(val)
-			cell := fit(text, v.widths[col], isNumeric(res, col) && !null)
+			cell := fit(text, widths[col], isNumeric(res, col) && !null)
 			switch {
 			case current && col == c.col:
 				l.addOwn(cell, st.cursorCell)
@@ -252,7 +289,7 @@ func (st styles) grid(v gridView) string {
 			default:
 				l.add(cell, lipgloss.NewStyle())
 			}
-			l.add(gap, lipgloss.NewStyle())
+			after(col, &l)
 		}
 		out = append(out, l.String(v.width))
 	}

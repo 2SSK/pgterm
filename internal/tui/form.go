@@ -21,6 +21,7 @@ const (
 	fUser
 	fPassword
 	fDatabase
+	fGroup
 	fSSLMode // the SSL section
 	fSSLRoot
 	fSSLCert
@@ -33,13 +34,13 @@ const (
 )
 
 var fieldLabels = [numFields]string{
-	"name", "host", "port", "user", "password", "database",
+	"name", "host", "port", "user", "password", "database", "group",
 	"mode", "root cert", "client cert", "client key",
 	"host", "port", "user", "key",
 }
 
 var fieldHints = [numFields]string{
-	"letters, digits, - and _", "localhost, or paste a postgres:// URL", "5432", "", "saved to the system keyring", "same as user",
+	"letters, digits, - and _", "localhost, or paste a postgres:// URL", "5432", "", "saved to the system keyring", "same as user", "optional heading in the list, e.g. production",
 	"prefer · disable require verify-ca verify-full", "CA file, for verify-ca and verify-full", "file, when the server asks for one", "file",
 	"bastion.example.com", "22", "", "~/.ssh/id_ed25519 · empty: the ssh-agent",
 }
@@ -96,7 +97,7 @@ func (m *Model) openForm(old string, c ConnectionInfo) tea.Cmd {
 	}
 	f := &connForm{old: old, params: url.Values{}, open: make([]bool, len(sections)), readOnly: c.ReadOnly}
 	var values [numFields]string
-	values[fName] = c.Name
+	values[fName], values[fGroup] = c.Name, c.Group
 	if c.URL != "" {
 		p, err := connect.SplitURL(c.URL)
 		if err != nil {
@@ -255,16 +256,7 @@ func (f *connForm) move(d int) tea.Cmd {
 }
 
 func (f *connForm) edit(msg tea.Msg) tea.Cmd {
-	i := f.current().field
-	// A hidden input deletes to the line's start on alt+backspace, so as
-	// not to reveal where words break; here the user typed it, so a word
-	// goes, as in every other field.
-	if k, ok := msg.(tea.KeyPressMsg); ok && i == fPassword && !f.reveal && (k.String() == "alt+backspace" || k.String() == "ctrl+w") {
-		f.fields[i].EchoMode = textinput.EchoNormal
-		defer func() { f.fields[i].EchoMode = textinput.EchoPassword }()
-	}
-	var cmd tea.Cmd
-	f.fields[i], cmd = f.fields[i].Update(msg)
+	cmd := updateInput(&f.fields[f.current().field], msg)
 	f.err, f.note = "", ""
 	if _, pasted := msg.(tea.PasteMsg); pasted {
 		f.expandURL()
@@ -321,7 +313,7 @@ func (f *connForm) connection() (ConnectionInfo, error) {
 		}
 	}
 	parts := connect.Parts{Host: f.value(fHost), Port: f.value(fPort), User: f.value(fUser), Database: f.value(fDatabase), Params: params}
-	c := ConnectionInfo{Name: f.value(fName), URL: parts.URL(), ReadOnly: f.readOnly}
+	c := ConnectionInfo{Name: f.value(fName), URL: parts.URL(), Group: f.value(fGroup), ReadOnly: f.readOnly}
 	switch mode := f.value(fSSLMode); {
 	case c.Name == "":
 		return c, fmt.Errorf("a name is needed")

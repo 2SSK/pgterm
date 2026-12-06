@@ -30,18 +30,18 @@ user = "me"
 func TestSaveConnection(t *testing.T) {
 	t.Run("add keeps every comment", func(t *testing.T) {
 		path := write(t, commented)
-		cfg, err := SaveConnection(path, "", "prod", Connection{URL: "postgres://app@db/app", ReadOnly: true, SSH: &SSH{Host: "jump", Port: 2222, User: "me", Key: `~/.ssh/"odd"`}})
+		cfg, err := SaveConnection(path, "", "prod", Connection{URL: "postgres://app@db/app", Group: "production", ReadOnly: true, SSH: &SSH{Host: "jump", Port: 2222, User: "me", Key: `~/.ssh/"odd"`}})
 		if err != nil {
 			t.Fatal(err)
 		}
-		if s := cfg.Connections["prod"].SSH; !cfg.Connections["prod"].ReadOnly || s == nil || *s != (SSH{Host: "jump", Port: 2222, User: "me", Key: `~/.ssh/"odd"`}) {
+		if s := cfg.Connections["prod"].SSH; !cfg.Connections["prod"].ReadOnly || cfg.Connections["prod"].Group != "production" || s == nil || *s != (SSH{Host: "jump", Port: 2222, User: "me", Key: `~/.ssh/"odd"`}) {
 			t.Errorf("cfg = %+v", cfg.Connections["prod"])
 		}
 		data, _ := os.ReadFile(path)
 		if !strings.HasPrefix(string(data), commented) {
 			t.Errorf("the existing text must stay as it was:\n%s", data)
 		}
-		if !strings.HasSuffix(string(data), "\n[connections.prod]\nurl = \"postgres://app@db/app\"\nread_only = true\n\n[connections.prod.ssh]\nhost = \"jump\"\nport = 2222\nuser = \"me\"\nkey = \"~/.ssh/\\\"odd\\\"\"\n") {
+		if !strings.HasSuffix(string(data), "\n[connections.prod]\nurl = \"postgres://app@db/app\"\ngroup = \"production\"\nread_only = true\n\n[connections.prod.ssh]\nhost = \"jump\"\nport = 2222\nuser = \"me\"\nkey = \"~/.ssh/\\\"odd\\\"\"\n") {
 			t.Errorf("new table:\n%s", data)
 		}
 	})

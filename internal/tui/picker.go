@@ -93,7 +93,7 @@ func (p *picker) key(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	default:
 		var cmd tea.Cmd
 		before := p.filter.Value()
-		p.filter, cmd = p.filter.Update(k)
+		cmd = updateInput(&p.filter, k)
 		if p.filter.Value() != before {
 			p.sel = p.bestMatch()
 		}
@@ -104,8 +104,7 @@ func (p *picker) key(k tea.KeyPressMsg) (tea.Cmd, bool) {
 
 // paste types pasted text into the filter.
 func (p *picker) paste(msg tea.PasteMsg) tea.Cmd {
-	var cmd tea.Cmd
-	p.filter, cmd = p.filter.Update(msg)
+	cmd := updateInput(&p.filter, msg)
 	p.sel = p.bestMatch()
 	return cmd
 }

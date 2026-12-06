@@ -23,6 +23,7 @@ import (
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/history"
 	"github.com/2SSK/pgterm/internal/library"
+	"github.com/2SSK/pgterm/internal/runbook"
 	"github.com/2SSK/pgterm/internal/secret"
 	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/tui"
@@ -120,6 +121,14 @@ func run(args []string) error {
 		return err
 	}
 	hist := histories{dir: histDir, size: cfg.Main.HistorySize}
+	runbookDir, err := runbook.DefaultDir()
+	if err != nil {
+		return err
+	}
+	runbookLogs, err := runbook.LogDir()
+	if err != nil {
+		return err
+	}
 
 	sw := connect.NewSwitcher(cfg, path, target)
 	opts := tui.Options{
@@ -136,6 +145,8 @@ func run(args []string) error {
 		ConnStore:      connStore{path: path, sw: sw, tabsDir: tabsDir, hist: hist},
 		Connections:    connections(cfg),
 		ConnectionName: target.Name,
+		Runbooks:       runbookDir,
+		RunbookLogs:    runbookLogs,
 	}
 	if h, ok := hist.open(key); ok {
 		opts.History = h
@@ -167,7 +178,7 @@ func connections(cfg config.Config) []tui.ConnectionInfo {
 	out := make([]tui.ConnectionInfo, 0, len(cfg.Connections))
 	for name, c := range cfg.Connections {
 		info := tui.ConnectionInfo{
-			Name: name, URL: c.URL, ReadOnly: c.ReadOnly,
+			Name: name, URL: c.URL, Group: c.Group, ReadOnly: c.ReadOnly,
 			Detail: connect.Describe(c.URL), Default: name == cfg.Main.DefaultConnection,
 		}
 		if s := c.SSH; s != nil {
@@ -277,7 +288,7 @@ type connStore struct {
 // password on a rename and saves a new password. After config.toml is
 // written, a failure is reported along with the connections.
 func (s connStore) Save(old string, c tui.ConnectionInfo, password *string) ([]tui.ConnectionInfo, error) {
-	conn := config.Connection{URL: c.URL, ReadOnly: c.ReadOnly}
+	conn := config.Connection{URL: c.URL, Group: c.Group, ReadOnly: c.ReadOnly}
 	if t := c.SSH; t != nil {
 		conn.SSH = &config.SSH{Host: t.Host, Port: t.Port, User: t.User, Key: t.Key}
 	}

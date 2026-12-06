@@ -45,6 +45,7 @@ type Editor struct {
 // are libpq URL parameters (sslmode, sslrootcert, sslcert, sslkey).
 type Connection struct {
 	URL      string `toml:"url"`
+	Group    string `toml:"group"`     // a heading in the connections window
 	ReadOnly bool   `toml:"read_only"` // :rw is refused: for production
 	SSH      *SSH   `toml:"ssh"`
 }
@@ -247,7 +248,8 @@ const Template = `# pgterm configuration.
 #
 # [connections.prod]
 # url = "postgres://app@db.internal:5432/app?sslmode=verify-full"
-# read_only = true   # :rw and space w are refused for this connection
+# group = "production"   # connections are listed under their group
+# read_only = true       # :rw and space w are refused for this connection
 #
 # [connections.prod.ssh]
 # host = "bastion.example.com"

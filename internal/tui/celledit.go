@@ -227,8 +227,7 @@ func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	c.null = false // typing a value means a value
-	var cmd tea.Cmd
-	c.input, cmd = c.input.Update(k)
+	cmd := updateInput(&c.input, k)
 	return cmd
 }
 

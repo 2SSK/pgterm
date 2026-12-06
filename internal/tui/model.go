@@ -154,6 +154,10 @@ type Model struct {
 	qwin      listWindow      // saved queries
 	hwin      listWindow      // history
 	act       activityWindow  // live queries
+	rbwin     listWindow      // runbook files
+	rb        *runbookView    // the runbook in progress
+	rbDir     string          // runbook files; "" for none
+	rbLogDir  string          // where runbook logs go
 	cedit     *cellEdit       // the edit window, when open
 	jpick     *jsonPicker     // which place of a jsonb value to edit
 	hist      recorder        // nil: history is off
@@ -214,6 +218,9 @@ type Options struct {
 	ConnStore      ConnectionStore  // adds, edits, deletes connections; nil: read-only list
 	Connections    []ConnectionInfo // named connections, for the window
 	ConnectionName string           // the open one; "" for a URL
+
+	Runbooks    string // the runbook files' folder; "" turns runbooks off
+	RunbookLogs string // where each run's log goes
 }
 
 // New builds the screen for one session.
@@ -232,6 +239,7 @@ func New(d database, o Options) Model {
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
 		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), rowLimit: o.RowLimit, hwin: newHistoryWindow(), act: newActivityWindow(), hist: o.History,
+		rbwin: newRunbooksWindow(), rbDir: o.Runbooks, rbLogDir: o.RunbookLogs,
 		connStore: o.ConnStore,
 	}
 	m.restore(o.Workspace)
@@ -348,7 +356,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			cmd = m.askPaste(msg)
 		case m.cedit != nil:
 			m.cedit.null = false
-			m.cedit.input, cmd = m.cedit.input.Update(msg)
+			cmd = updateInput(&m.cedit.input, msg)
 		case m.jpick != nil:
 			cmd = m.jpick.pick.paste(msg)
 		case m.win.open && m.win.form != nil:
@@ -361,11 +369,16 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			cmd = m.qwin.pick.paste(msg)
 		case m.hwin.open:
 			cmd = m.hwin.pick.paste(msg)
+		case m.rbwin.open:
+			cmd = m.rbwin.pick.paste(msg)
+		case m.rb != nil && m.rb.confirm == "commit":
+			cmd = updateInput(&m.rb.typed, msg)
+		case m.rb != nil: // nothing is typed into a runbook
 		case m.act.open && m.act.filtering:
-			m.act.filter, cmd = m.act.filter.Update(msg)
+			cmd = updateInput(&m.act.filter, msg)
 			m.activityRows()
 		case m.cmdActive:
-			m.cmdline, cmd = m.cmdline.Update(msg)
+			cmd = updateInput(&m.cmdline, msg)
 		case m.focus == paneEditor:
 			m.tab().ed.Paste(msg.Content)
 		}
@@ -423,6 +436,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case editCheckedMsg:
 		cmd = m.editChecked(msg)
+
+	case runbookMsg:
+		cmd = m.runbookDone(msg)
 
 	case monitorOpenedMsg, activityMsg, activityTickMsg, signalledMsg:
 		cmd = m.activityUpdate(msg)
@@ -513,6 +529,12 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.act.open {
 		return m.activityKey(k)
 	}
+	if m.rbwin.open {
+		return m.runbooksKey(k)
+	}
+	if m.rb != nil {
+		return m.runbookKey(k)
+	}
 	if m.leader {
 		m.leader = false
 		switch k.String() {
@@ -528,6 +550,8 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 			return m.openActivity()
 		case "s":
 			return m.startSaveStatement()
+		case "r":
+			return m.openRunbooks()
 		}
 		return nil
 	}
@@ -728,8 +752,7 @@ func (m *Model) cmdKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	var cmd tea.Cmd
-	m.cmdline, cmd = m.cmdline.Update(k)
+	cmd := updateInput(&m.cmdline, k)
 	return cmd
 }
 
@@ -794,6 +817,8 @@ func (m *Model) execute(line string) tea.Cmd {
 		return m.openHistory()
 	case "activity":
 		return m.openActivity()
+	case "runbook", "runbooks":
+		return m.openRunbooks()
 	case "tabn", "tabnext":
 		m.cur = (m.cur + 1) % len(m.tabs)
 	case "tabp", "tabprevious", "tabN", "tabNext":
@@ -1181,6 +1206,8 @@ func (m Model) hint() string {
 		run = "ctrl+enter"
 	}
 	switch mode := m.tabs[m.cur].ed.Mode(); {
+	case m.rb != nil && m.focus == paneEditor:
+		return "n next step · u undo the last · C commit · A abort · ctrl+j results · ctrl+c cancels a step"
 	case m.focus == paneOutput:
 		return "arrows/hjkl move · ⏎ view · x record · y copy · f full · esc editor"
 	case mode == editor.Insert:
@@ -1337,7 +1364,11 @@ func (m Model) View() tea.View {
 	t := m.tabs[m.cur]
 
 	parts := []string{m.tabBar()}
-	if !m.full {
+	switch {
+	case m.full:
+	case m.rb != nil:
+		parts = append(parts, m.runbookPane(m.width, ed))
+	default:
 		parts = append(parts, t.ed.View(m.highlight()))
 	}
 	parts = append(parts, m.statusLine(), pane.Render(m.output(m.width, out)))
@@ -1374,6 +1405,9 @@ func (m Model) View() tea.View {
 	}
 	if m.hwin.open {
 		overlay(m.listBox(m.hwin, ""), -1, 0)
+	}
+	if m.rbwin.open {
+		overlay(m.listBox(m.rbwin, ""), -1, 0)
 	}
 	if m.act.open {
 		overlay(m.activityBox())
@@ -1419,7 +1453,7 @@ func (m Model) View() tea.View {
 			c.Shape = tea.CursorBar
 			v.Cursor = c
 		}
-	case m.cellOpen:
+	case m.cellOpen, m.rb != nil:
 	case m.focus == paneEditor && !m.full && ed > 0:
 		x, y := t.ed.ScreenCursor()
 		c := tea.NewCursor(x, y+1) // below the tab bar

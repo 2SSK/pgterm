@@ -135,7 +135,7 @@ func TestExampleConfig(t *testing.T) {
 		t.Errorf("main/editor: %+v %+v", cfg.Main, cfg.Editor)
 	}
 	prod := cfg.Connections["prod"]
-	if !prod.ReadOnly || prod.SSH == nil || prod.SSH.Host != "bastion.example.com" || len(cfg.Connections) != 3 {
+	if !prod.ReadOnly || prod.Group != "work" || prod.SSH == nil || prod.SSH.Host != "bastion.example.com" || len(cfg.Connections) != 3 {
 		t.Errorf("connections: %+v", cfg.Connections)
 	}
 }

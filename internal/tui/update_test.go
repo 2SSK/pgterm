@@ -1789,7 +1789,7 @@ func TestConnectionForm(t *testing.T) {
 		m = typeKeys(t, m, "s")
 		m, _ = update(t, m, tab)
 		m = typeKeys(t, m, "h")
-		m, _ = update(t, m, tab, tab, tab, tab, tab, tab, enter, tab) // → read-only, SSL heading, open, mode
+		m, _ = update(t, m, tab, tab, tab, tab, tab, tab, tab, enter, tab) // → group, read-only, SSL heading, open, mode
 		m = typeKeys(t, m, "verify")
 		m, cmd := update(t, m, enter)
 		if cmd != nil || !strings.Contains(m.win.form.err, "verify-full") {
@@ -2760,6 +2760,44 @@ func TestCopyIn(t *testing.T) {
 		m, cmd := update(t, m, ctrlR)
 		if cmd != nil || m.running || len(f.log) != 0 || !strings.Contains(m.message, "Not loaded") {
 			t.Errorf("log=%v message=%q", f.log, m.message)
+		}
+	})
+}
+
+func TestConnectionGroups(t *testing.T) {
+	store := &fakeConnStore{conns: []ConnectionInfo{
+		{Name: "local", URL: "postgres://me@h/db"},
+		{Name: "prod-eu", URL: "postgres://app@eu/app", Group: "production"},
+		{Name: "staging", URL: "postgres://app@st/app", Group: "work"},
+		{Name: "prod-us", URL: "postgres://app@us/app", Group: "production"},
+	}}
+	m, _ := switchModel(t, &fakeSwitcher{})
+	m.connStore, m.conns = store, store.conns
+	m = openWindow(t, m)
+	var order []string
+	for _, it := range m.win.pick.items {
+		order = append(order, it.group+"/"+it.label)
+	}
+	if strings.Join(order, " ") != "/local production/prod-eu production/prod-us work/staging" {
+		t.Errorf("ungrouped first, then groups, names in order: %v", order)
+	}
+	if b := boxText(m); !strings.Contains(b, "── production") || !strings.Contains(b, "── work") {
+		t.Errorf("headings:\n%s", b)
+	}
+
+	t.Run("the form sets the group", func(t *testing.T) {
+		ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+		m, _ := update(t, m, ctrl('e')) // local
+		for m.win.form.current().field != fGroup {
+			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+		}
+		m = typeKeys(t, m, "dev")
+		m, cmd := update(t, m, ctrl('s'))
+		_ = apply(t, m, cmd)
+		for _, c := range store.conns {
+			if c.Name == "local" && c.Group != "dev" {
+				t.Errorf("saved %+v", c)
+			}
 		}
 	})
 }

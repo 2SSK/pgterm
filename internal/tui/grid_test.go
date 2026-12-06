@@ -102,8 +102,8 @@ func TestGrid(t *testing.T) {
 
 	t.Run("columns scroll sideways", func(t *testing.T) {
 		got := ansi.Strip(view(st, sheet(1, 10), 30, 6, gridCursor{left: 4, col: 4}))
-		if strings.Contains(got, "col1 ") || !strings.Contains(got, "col5") {
-			t.Errorf("want columns from col5:\n%s", got)
+		if !strings.Contains(got, "col1") || !strings.Contains(got, "│ col5") || strings.Contains(got, "col2") {
+			t.Errorf("want the first column pinned, then columns from col5:\n%s", got)
 		}
 		for _, l := range strings.Split(got, "\n") {
 			if w := ansi.StringWidth(l); w > 30 {
@@ -184,4 +184,47 @@ func TestRecordViewSaysWhatIsHidden(t *testing.T) {
 	if strings.Contains(tall, "more fields") || !strings.Contains(tall, "meta") {
 		t.Errorf("a tall pane shows them all:\n%s", tall)
 	}
+}
+
+func TestFrozenFirstColumn(t *testing.T) {
+	st := newStyles(theme.TokyoNight(), "NULL")
+	res := db.Result{Columns: []string{"id", "a", "b", "c", "d", "e"}, Types: []string{"int4", "text", "text", "text", "text", "text"}}
+	for i := range 3 {
+		res.Rows = append(res.Rows, [][]byte{[]byte(fmt.Sprint(100 + i)), []byte(strings.Repeat("a", 15)), []byte(strings.Repeat("b", 15)),
+			[]byte(strings.Repeat("c", 15)), []byte(strings.Repeat("d", 15)), []byte("last")})
+	}
+	widths := st.colWidths(res)
+	const width = 50
+	cur := fitCursor(gridCursor{col: 5}, len(res.Rows), widths, width, 8)
+	if cur.left == 0 {
+		t.Fatal("the view scrolls right to show the last column")
+	}
+	drawn := ansi.Strip(st.grid(gridView{res: res, widths: widths, width: width, height: 8, cur: cur, focused: true}))
+	lines := strings.Split(drawn, "\n")
+	if !strings.Contains(lines[0], "id int4 │") || !strings.Contains(lines[0], "e text") {
+		t.Errorf("the first column stays, then a rule, and the cursor's column is in view:\n%s", drawn)
+	}
+	if !strings.Contains(lines[1], "100 │") || !strings.Contains(lines[1], "last") {
+		t.Errorf("rows keep their id:\n%s", drawn)
+	}
+	for _, l := range lines {
+		if ansi.StringWidth(l) > width {
+			t.Errorf("a line is wider than the pane: %q", l)
+		}
+	}
+	unscrolled := ansi.Strip(st.grid(gridView{res: res, widths: widths, width: width, height: 8}))
+	if strings.Contains(unscrolled, "│") {
+		t.Errorf("not scrolled, nothing is pinned:\n%s", unscrolled)
+	}
+
+	t.Run("a wide first column is cut while pinned", func(t *testing.T) {
+		wide := res
+		wide.Rows = [][][]byte{{[]byte(strings.Repeat("z", 30)), []byte("a"), []byte("b"), []byte("c"), []byte("d"), []byte("e")}}
+		w := st.colWidths(wide)
+		cur := fitCursor(gridCursor{col: 5}, 1, w, 40, 6)
+		drawn := ansi.Strip(st.grid(gridView{res: wide, widths: w, width: 40, height: 6, cur: cur}))
+		if !strings.Contains(drawn, strings.Repeat("z", frozenMax-1)+"… │") {
+			t.Errorf("cut to %d:\n%s", frozenMax, drawn)
+		}
+	})
 }

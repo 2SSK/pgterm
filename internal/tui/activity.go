@@ -302,8 +302,7 @@ func (m *Model) activityKey(k tea.KeyPressMsg) tea.Cmd {
 			m.activityRows()
 			return nil
 		}
-		var cmd tea.Cmd
-		a.filter, cmd = a.filter.Update(k)
+		cmd := updateInput(&a.filter, k)
 		a.cur.row = 0
 		m.activityRows()
 		return cmd

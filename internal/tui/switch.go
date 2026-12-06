@@ -1,8 +1,10 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -58,6 +60,7 @@ type Session struct {
 type ConnectionInfo struct {
 	Name     string
 	URL      string
+	Group    string   // a heading in the window; "" for none
 	ReadOnly bool     // :rw is refused
 	SSH      *SSHInfo // nil: no tunnel
 	Detail   string   // user@host:port/db, for the list
@@ -124,7 +127,13 @@ func (m Model) currentDB() string {
 func (m Model) connItems() []pickItem {
 	var out []pickItem
 	if m.win.pick.page == 0 {
-		for _, c := range m.conns {
+		// Ungrouped connections first, then each group under its heading,
+		// names in order within.
+		conns := slices.Clone(m.conns)
+		slices.SortStableFunc(conns, func(a, b ConnectionInfo) int {
+			return cmp.Or(cmp.Compare(a.Group, b.Group), cmp.Compare(a.Name, b.Name))
+		})
+		for _, c := range conns {
 			detail := c.URL
 			if s := c.SSH; s != nil {
 				detail += " · through ssh " + s.User + "@" + s.Host
@@ -135,7 +144,7 @@ func (m Model) connItems() []pickItem {
 			if c.Default {
 				detail += " · default"
 			}
-			out = append(out, pickItem{id: "conn:" + c.Name, label: c.Name, note: c.Detail,
+			out = append(out, pickItem{id: "conn:" + c.Name, group: c.Group, label: c.Name, note: c.Detail,
 				current: c.Name == m.connName, detail: detail})
 		}
 		return out

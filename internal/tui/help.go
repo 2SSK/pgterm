@@ -25,6 +25,7 @@ var bindings = []binding{
 	{"Session", "space c", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
 	{"Session", "ctrl+r", "Show / hide the password", "In the connection form and the password window. Passwords are saved to the system keyring, never to config.toml."},
 	{"Session", "space p", "Live queries", "Also :activity. A live sheet of the server's processes (pid, type, state, duration, query, …) from a second connection, refreshing itself every 2 s; this pgterm is marked ●. hjkl move, ⏎ views a cell, t copies the query into a tab, c cancels a query, K ends a session (both ask y/n), / filters, tab shows every process."},
+	{"Session", "space r", "Runbooks", "Also :runbook. Runs a .sql file from ~/.config/pgterm/runbooks step by step in one transaction (:rw first): n runs the next step, u undoes the last, C commits after you type commit, A or q aborts. A failing step is rolled back on its own; earlier steps stay. Logged in ~/.local/state/pgterm/runbooks."},
 	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
 
 	{"Queries", "space q", "Saved queries", "Also :queries. ⏎ opens one in a tab (or goes to its tab); ctrl+x deletes the file. They are .sql files in ~/.config/pgterm/queries, shared by every connection."},
@@ -55,6 +56,7 @@ var bindings = []binding{
 	{"Editor", "x r ~ J", "Small edits", "Also X D C s S Y."},
 
 	{"App", "?", "Keybindings", "Also :help."},
+	{"App", "alt+backspace", "Delete a word in a text box", "Also ctrl+w; alt+d deletes the next word. A word is letters, digits and _, so in a URL or path it stops at : / @ ."},
 	{"App", ":qa", "Quit", "Refused during a transaction; :qa! quits anyway and the server rolls back."},
 }
 

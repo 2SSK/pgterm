@@ -80,23 +80,14 @@ func (m *Model) askKey(k tea.KeyPressMsg) tea.Cmd {
 	if a.onSave {
 		return nil
 	}
-	// Hidden input deletes to the start on alt+backspace; a word goes here,
-	// as in the connection form.
-	if !a.reveal && (k.String() == "alt+backspace" || k.String() == "ctrl+w") {
-		a.input.EchoMode = textinput.EchoNormal
-		defer func() { a.input.EchoMode = textinput.EchoPassword }()
-	}
-	var cmd tea.Cmd
-	a.input, cmd = a.input.Update(k)
-	return cmd
+	return updateInput(&a.input, k)
 }
 
 func (m *Model) askPaste(msg tea.PasteMsg) tea.Cmd {
 	if m.ask.onSave {
 		return nil
 	}
-	var cmd tea.Cmd
-	m.ask.input, cmd = m.ask.input.Update(msg)
+	cmd := updateInput(&m.ask.input, msg)
 	return cmd
 }
 

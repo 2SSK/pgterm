@@ -154,6 +154,9 @@ func findTable(lines []string, name string) (start, end int, ok bool) {
 
 func connectionTable(name string, c Connection) []string {
 	out := []string{"[connections." + name + "]", "url = " + tomlString(c.URL)}
+	if c.Group != "" {
+		out = append(out, "group = "+tomlString(c.Group))
+	}
 	if c.ReadOnly {
 		out = append(out, "read_only = true")
 	}
