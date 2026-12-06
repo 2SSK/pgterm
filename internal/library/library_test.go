@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestSlug(t *testing.T) {
@@ -53,5 +54,35 @@ func TestLibrary(t *testing.T) {
 	}
 	if err := lib.Save("", "x"); err == nil {
 		t.Error("an empty name must be refused")
+	}
+}
+
+func TestListAndDelete(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(filepath.Join(dir, "queries"))
+	if got, err := l.List(); err != nil || len(got) != 0 {
+		t.Fatalf("a missing folder is an empty library: %v, %v", got, err)
+	}
+	for _, slug := range []string{"old", "new"} {
+		if err := l.Save(slug, "select 1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(l.File("old"), past, past); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "queries", "notes.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := l.List()
+	if err != nil || len(got) != 2 || got[0].Slug != "new" || got[1].Slug != "old" {
+		t.Fatalf("newest first, .sql only: %+v, %v", got, err)
+	}
+	if err := l.Delete("old"); err != nil || l.Exists("old") {
+		t.Errorf("delete: %v", err)
+	}
+	if err := l.Delete("../escape"); err == nil {
+		t.Error("a name is never a path")
 	}
 }

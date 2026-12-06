@@ -31,6 +31,7 @@ type Main struct {
 	Theme             string `toml:"theme"`
 	NullString        string `toml:"null_string"`
 	DefaultConnection string `toml:"default_connection"`
+	HistorySize       int    `toml:"history_size"` // entries kept per connection; 0: no history
 }
 
 type Editor struct {
@@ -59,7 +60,7 @@ type SSH struct {
 
 // Default is the configuration with no file.
 func Default() Config {
-	return Config{Main: Main{Theme: "tokyonight", NullString: "NULL"}}
+	return Config{Main: Main{Theme: "tokyonight", NullString: "NULL", HistorySize: 10000}}
 }
 
 // DefaultPath is $XDG_CONFIG_HOME/pgterm/config.toml, else
@@ -103,6 +104,9 @@ func (c Config) validate() error {
 	th, err := theme.ByName(c.Main.Theme)
 	if err != nil {
 		return fmt.Errorf("[main] %w", err)
+	}
+	if c.Main.HistorySize < 0 {
+		return fmt.Errorf("[main] history_size %d: use 0 to keep no history", c.Main.HistorySize)
 	}
 	if c.Main.NullString == "" {
 		return errors.New("[main] null_string must not be empty: NULL would look like an empty string")
@@ -202,6 +206,10 @@ const Template = `# pgterm configuration.
 
 # The connection to open when pgterm is started without one.
 # default_connection = "local"
+
+# Statements kept in each connection's history (space h), newest first.
+# 0 keeps no history.
+# history_size = 10000
 
 [editor]
 # Line numbers relative to the cursor, as vim's relativenumber.

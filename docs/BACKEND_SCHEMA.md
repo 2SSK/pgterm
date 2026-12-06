@@ -48,6 +48,7 @@ key = "~/.ssh/id_ed25519"       # optional: without it, the ssh-agent
 | `<config>/config.toml` | Settings and connections | `0600`, dir `0700` |
 | `<config>/queries/*.sql` | Saved queries, plain SQL usable by psql; file name = slug of the query name | `0600`, dir `0700` |
 | `<state>/tabs/<connection>.json` | Open tabs (name, SQL, linked saved query) per connection name, or per `user@host_port_db` for a URL | `0600`, dir `0700` |
+| `<state>/history/<connection>.jsonl` | Every statement run: one JSON object per line (`time`, `db`, `sql`, `ms`, `rows` or `tag`, `error`), appended as each run ends; results are never stored. The newest `history_size` (default 10000) are kept: at start-up a file a fifth over is rewritten atomically with the newest. Renamed and deleted with its connection | `0600`, dir `0700` |
 | `<config>/runbooks/*.sql` | Runbooks (assumed location; SCOPE does not name one) | user-owned |
 | `<state>/history` | Last 1,000 editor runs, JSON Lines; input starting with a space is not recorded | `0600` |
 | `<state>/runbooks/<stem>-<YYYYMMDD-HHMMSS>.log` | Runbook log | `0600` |

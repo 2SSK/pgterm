@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/editor"
+	"github.com/2SSK/pgterm/internal/history"
+	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/workspace"
 )
@@ -1048,8 +1051,17 @@ func (l fakeLib) Load(slug string) (string, error) {
 	}
 	return "", errors.New("missing")
 }
-func (l fakeLib) Exists(slug string) bool { _, ok := l[slug]; return ok }
-func (l fakeLib) File(slug string) string { return "queries/" + slug + ".sql" }
+func (l fakeLib) Exists(slug string) bool  { _, ok := l[slug]; return ok }
+func (l fakeLib) File(slug string) string  { return "queries/" + slug + ".sql" }
+func (l fakeLib) Delete(slug string) error { delete(l, slug); return nil }
+func (l fakeLib) List() ([]library.Entry, error) {
+	var out []library.Entry
+	for slug := range l {
+		out = append(out, library.Entry{Slug: slug, Modified: time.Now()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Slug < out[j].Slug })
+	return out, nil
+}
 
 // apply runs cmd and feeds its message back, as Bubble Tea would.
 func apply(t *testing.T, m Model, cmd tea.Cmd) Model {
@@ -1883,7 +1895,7 @@ func TestHelpWindow(t *testing.T) {
 			all.WriteString(b.keys + " " + b.more + " ")
 		}
 		for _, key := range []string{"ctrl+enter", "ctrl+c", ":fmt", `\dt`, `\x`, "space w", ":rw", ":ro", ":commit", ":rollback",
-			`\c`, "space c", "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
+			`\c`, "space c", "space q", "space h", "space s", ":ws", "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
 			if !strings.Contains(all.String(), key) {
 				t.Errorf("%q is not in the ? window", key)
 			}
@@ -2040,6 +2052,195 @@ func TestReadOnlyConnection(t *testing.T) {
 		m = apply(t, m, cmd)
 		if !store.conns[0].ReadOnly {
 			t.Errorf("saved: %+v", store.conns)
+		}
+	})
+}
+
+func TestSavedQueriesWindow(t *testing.T) {
+	ctrl := func(r rune) tea.KeyPressMsg { return tea.KeyPressMsg{Code: r, Mod: tea.ModCtrl} }
+	lib := fakeLib{"active-users": "select *\n  from users\n where active", "slow-queries": "select * from pg_stat_activity"}
+	m := New(&fakeDB{}, Options{Label: "x", Library: lib})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	m, _ = update(t, m, char(' '), char('q'))
+	if !m.qwin.open {
+		t.Fatal("space q opens saved queries")
+	}
+	box := ansi.Strip(m.listBox(m.qwin, ""))
+	for _, want := range []string{"Saved queries", "active-users", "slow-queries", "just now", "of 2"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("window lacks %q:\n%s", want, box)
+		}
+	}
+
+	m = typeKeys(t, m, "slow")
+	m, _ = update(t, m, enter)
+	if m.qwin.open || m.tab().saved != "slow-queries" || m.tab().ed.Value() != lib["slow-queries"] || m.tab().dirty() {
+		t.Fatalf("enter opens it, linked: open=%v saved=%q dirty=%v", m.qwin.open, m.tab().saved, m.tab().dirty())
+	}
+	if len(m.tabs) != 1 {
+		t.Errorf("an empty tab is reused, got %d tabs", len(m.tabs))
+	}
+
+	t.Run("opening it again goes to its tab", func(t *testing.T) {
+		m, _ := update(t, m, ctrl('t'))
+		m, _ = ex(t, m, "queries")
+		m = typeKeys(t, m, "slow")
+		m, _ = update(t, m, enter)
+		if m.cur != 0 || len(m.tabs) != 2 {
+			t.Errorf("cur=%d tabs=%d", m.cur, len(m.tabs))
+		}
+	})
+	t.Run("another one opens in a new tab", func(t *testing.T) {
+		m, _ := update(t, m, char(' '), char('q'))
+		m = typeKeys(t, m, "active")
+		m, _ = update(t, m, enter)
+		if len(m.tabs) != 2 || m.tab().name != "active-users" {
+			t.Errorf("tabs=%d name=%q", len(m.tabs), m.tab().name)
+		}
+	})
+
+	m, _ = update(t, m, char(' '), char('q'))
+	m = typeKeys(t, m, "slow")
+	m, _ = update(t, m, ctrl('x'))
+	if box := ansi.Strip(m.listBox(m.qwin, "Delete "+m.qwin.deleting+".sql?")); !strings.Contains(box, "Delete slow-queries.sql? y deletes") {
+		t.Fatalf("ctrl+x asks:\n%s", box)
+	}
+	m, _ = update(t, m, char('y'))
+	if _, ok := lib["slow-queries"]; ok {
+		t.Fatal("y deletes the file")
+	}
+	m, _ = update(t, m, esc)
+	if m.tab().saved != "" || !m.tab().dirty() || m.tab().ed.Value() == "" {
+		t.Error("the tab keeps its text and shows the dot again")
+	}
+}
+
+// fakeHistory keeps entries in memory, oldest first.
+type fakeHistory struct{ entries []history.Entry }
+
+func (h *fakeHistory) Append(e history.Entry) error { h.entries = append(h.entries, e); return nil }
+func (h *fakeHistory) Load() ([]history.Entry, error) {
+	out := make([]history.Entry, len(h.entries))
+	for i, e := range h.entries {
+		out[len(out)-1-i] = e
+	}
+	return out, nil
+}
+
+func TestHistory(t *testing.T) {
+	h := &fakeHistory{}
+	f := &fakeDB{result: db.Result{Columns: []string{"n"}, Rows: [][][]byte{{[]byte("1")}, {[]byte("2")}}}}
+	m := New(f, Options{Label: "local · me@h:5432/app", History: h})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+
+	runIt := func(m Model, sql string) Model {
+		t.Helper()
+		m.tab().ed.SetValue(sql)
+		m, cmd := update(t, m, ctrlR)
+		m, cmd = update(t, m, done(t, cmd))
+		return apply(t, m, cmd) // the history write
+	}
+	m = runIt(m, "  select n\n  from t  ")
+	if len(h.entries) != 1 {
+		t.Fatalf("a run is recorded: %+v", h.entries)
+	}
+	if e := h.entries[0]; e.SQL != "select n\n  from t" || e.Database != "app" || e.Rows != 2 || e.Error != "" || e.Time.IsZero() {
+		t.Errorf("entry = %+v", e)
+	}
+
+	f.queryErr = &pgconn.PgError{Severity: "ERROR", Code: "42P01", Message: `relation "nope" does not exist`}
+	m = runIt(m, "select * from nope")
+	if e := h.entries[1]; !strings.Contains(e.Error, "42P01") {
+		t.Errorf("a failed run is recorded with its error: %+v", e)
+	}
+	f.queryErr = nil
+	m = runIt(m, `\dt`)
+	if e := h.entries[2]; e.SQL != `\dt` {
+		t.Errorf("a meta-command is kept as typed: %q", e.SQL)
+	}
+
+	m, _ = update(t, m, char(' '), char('h'))
+	if !m.hwin.open {
+		t.Fatal("space h opens history")
+	}
+	box := ansi.Strip(m.listBox(m.hwin, ""))
+	for _, want := range []string{"History", `\dt`, "select * from nope", "failed", "select n from t", "1 of 3", "ms"} {
+		if !strings.Contains(box, want) {
+			t.Errorf("window lacks %q:\n%s", want, box)
+		}
+	}
+	m = typeKeys(t, m, "from t")
+	m, _ = update(t, m, enter)
+	if m.hwin.open || len(m.tabs) != 2 || m.tab().ed.Value() != "select n\n  from t" || !m.tab().dirty() {
+		t.Errorf("enter opens it in a new tab, unsaved: tabs=%d value=%q", len(m.tabs), m.tab().ed.Value())
+	}
+
+	t.Run("off", func(t *testing.T) {
+		m := withSQL(&fakeDB{}, "select 1")
+		m, cmd := ex(t, m, "history")
+		if cmd != nil || m.hwin.open || !strings.Contains(m.message, "history_size") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+}
+
+func TestSaveStatement(t *testing.T) {
+	lib := fakeLib{}
+	m := New(&fakeDB{}, Options{Label: "x", Library: lib})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.tab().ed.SetValue("select 1;\n\nselect 2\n  from t;")
+	m, _ = update(t, m, char('G')) // onto the second statement
+
+	m, _ = update(t, m, char(' '), char('s'))
+	if !m.cmdActive || m.cmdline.Value() != "ws " {
+		t.Fatalf("space s asks for a name: active=%v %q", m.cmdActive, m.cmdline.Value())
+	}
+	m = typeKeys(t, m, "second")
+	m, cmd := update(t, m, enter)
+	m = apply(t, m, cmd)
+	if lib["second"] != "select 2\n  from t;\n" {
+		t.Fatalf("saved %q", lib["second"])
+	}
+	if !strings.Contains(m.message, "Saved second (1 statement)") {
+		t.Errorf("message = %q", m.message)
+	}
+	if m.tab().saved != "" || m.tab().ed.Value() != "select 1;\n\nselect 2\n  from t;" {
+		t.Error("the tab is left as it was, not linked")
+	}
+
+	t.Run("an existing name needs :ws!", func(t *testing.T) {
+		m, cmd := ex(t, m, "ws second")
+		if cmd != nil || !strings.Contains(m.message, ":ws! second replaces it") {
+			t.Fatalf("message = %q", m.message)
+		}
+		m, cmd = ex(t, m, "ws! second")
+		_ = apply(t, m, cmd)
+		if lib["second"] != "select 2\n  from t;\n" {
+			t.Errorf("replaced with %q", lib["second"])
+		}
+	})
+	t.Run("a selection saves what is selected", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('g'), char('V'), char('G'), char(' '), char('s'))
+		m = typeKeys(t, m, "both")
+		m, cmd := update(t, m, enter)
+		m = apply(t, m, cmd)
+		if lib["both"] != "select 1;\n\nselect 2\n  from t;\n" || !strings.Contains(m.message, "2 statements") {
+			t.Errorf("saved %q, message %q", lib["both"], m.message)
+		}
+	})
+	t.Run("esc forgets the captured statement", func(t *testing.T) {
+		m, _ := update(t, m, char(' '), char('s'), esc)
+		if m.stmt != nil || m.cmdActive {
+			t.Error("cleared")
+		}
+	})
+	t.Run("nothing under the cursor", func(t *testing.T) {
+		m := New(&fakeDB{}, Options{Label: "x", Library: fakeLib{}})
+		m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
+		m, _ = update(t, m, char(' '), char('s'))
+		if m.cmdActive || !strings.Contains(m.message, "Nothing to save") {
+			t.Errorf("message = %q", m.message)
 		}
 	})
 }

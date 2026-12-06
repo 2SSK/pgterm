@@ -6,9 +6,12 @@ package library
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
+	"time"
 )
 
 type Library struct {
@@ -90,6 +93,49 @@ func (l Library) Save(slug, sql string) error {
 	}
 	if err := os.Rename(tmp.Name(), l.path(slug)); err != nil {
 		return fmt.Errorf("save query: %w", err)
+	}
+	return nil
+}
+
+// Entry is a saved query in the list: its name and when it last changed.
+type Entry struct {
+	Slug     string
+	Modified time.Time
+}
+
+// List returns the saved queries, most recently changed first. A library
+// that was never written to is empty, not an error.
+func (l Library) List() ([]Entry, error) {
+	files, err := os.ReadDir(l.dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("list %s: %w", l.dir, err)
+	}
+	var out []Entry
+	for _, f := range files {
+		slug, ok := strings.CutSuffix(f.Name(), ".sql")
+		if !ok || f.IsDir() || strings.HasPrefix(f.Name(), ".") {
+			continue
+		}
+		info, err := f.Info()
+		if err != nil {
+			continue // removed meanwhile
+		}
+		out = append(out, Entry{Slug: slug, Modified: info.ModTime()})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Modified.After(out[j].Modified) })
+	return out, nil
+}
+
+// Delete removes a saved query.
+func (l Library) Delete(slug string) error {
+	if slug == "" || slug != Slug(slug) {
+		return errors.New("no such saved query")
+	}
+	if err := os.Remove(l.path(slug)); err != nil {
+		return fmt.Errorf("delete query: %w", err)
 	}
 	return nil
 }

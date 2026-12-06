@@ -23,6 +23,10 @@ var bindings = []binding{
 	{"Session", "ctrl+r", "Show / hide the password", "In the connection form and the password window. Passwords are saved to the system keyring, never to config.toml."},
 	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
 
+	{"Queries", "space q", "Saved queries", "Also :queries. ⏎ opens one in a tab (or goes to its tab); ctrl+x deletes the file. They are .sql files in ~/.config/pgterm/queries, shared by every connection."},
+	{"Queries", "space s", "Save the statement as a query", "The statement under the cursor (the bold one), or the selection in visual mode; asks for a name with :ws name (:ws! replaces). The tab stays as it is. ctrl+s saves the whole tab instead."},
+	{"Queries", "space h", "History", "Also :history. Every statement run on this connection, newest first; ⏎ opens it in a tab. Kept in ~/.local/state/pgterm/history, the newest history_size (10000)."},
+
 	{"Tabs", "ctrl+t", "New tab", "Also :tabnew [name]. Tabs are kept per connection."},
 	{"Tabs", "ctrl+w", "Close the tab", "Also :q, which quits on the last tab. A tab with ● asks first; :q! does not."},
 	{"Tabs", "alt+h / alt+l", "Previous / next tab", "Also alt+← alt+→, gt and gT."},

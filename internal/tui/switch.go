@@ -48,6 +48,7 @@ type Session struct {
 	Label     string
 	Store     saver
 	Workspace workspace.Workspace
+	History   recorder // the connection's history, with Store
 }
 
 // ConnectionInfo is a named connection from config.toml.
@@ -358,7 +359,7 @@ func (m *Model) switched(msg switchedMsg) tea.Cmd {
 	m.db, m.label = msg.sess.DB, msg.sess.Label
 	m.write, m.tx = false, db.TxIdle
 	if msg.sess.Store != nil {
-		m.store, m.connName = msg.sess.Store, msg.sess.Name
+		m.store, m.connName, m.hist = msg.sess.Store, msg.sess.Name, msg.sess.History
 		m.tabs = nil
 		m.restore(msg.sess.Workspace)
 	}

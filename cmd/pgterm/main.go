@@ -21,6 +21,7 @@ import (
 	"github.com/2SSK/pgterm/internal/config"
 	"github.com/2SSK/pgterm/internal/connect"
 	"github.com/2SSK/pgterm/internal/db"
+	"github.com/2SSK/pgterm/internal/history"
 	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/secret"
 	"github.com/2SSK/pgterm/internal/theme"
@@ -105,9 +106,14 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	histDir, err := history.DefaultDir()
+	if err != nil {
+		return err
+	}
+	hist := histories{dir: histDir, size: cfg.Main.HistorySize}
 
 	sw := connect.NewSwitcher(cfg, path, target)
-	final, err := tea.NewProgram(tui.New(conn, tui.Options{
+	opts := tui.Options{
 		Label:          label(target, conn),
 		Workspace:      ws,
 		Store:          store,
@@ -116,11 +122,15 @@ func run(args []string) error {
 		NullString:     cfg.Main.NullString,
 		RelativeNumber: cfg.Editor.RelativeNumber,
 		InsertEscape:   cfg.Editor.InsertEscape,
-		Switch:         switcher{sw: sw, tabsDir: tabsDir},
-		ConnStore:      connStore{path: path, sw: sw, tabsDir: tabsDir},
+		Switch:         switcher{sw: sw, tabsDir: tabsDir, hist: hist},
+		ConnStore:      connStore{path: path, sw: sw, tabsDir: tabsDir, hist: hist},
 		Connections:    connections(cfg),
 		ConnectionName: target.Name,
-	})).Run()
+	}
+	if h, ok := hist.open(key); ok {
+		opts.History = h
+	}
+	final, err := tea.NewProgram(tui.New(conn, opts)).Run()
 	if err != nil {
 		return fmt.Errorf("run tui: %w", err)
 	}
@@ -164,7 +174,28 @@ func connections(cfg config.Config) []tui.ConnectionInfo {
 type switcher struct {
 	sw      *connect.Switcher
 	tabsDir string
+	hist    histories
 }
+
+// histories opens each connection's history; size 0 keeps none.
+type histories struct {
+	dir  string
+	size int
+}
+
+// open returns the connection's history, compacted to its size. A failed
+// compaction is not fatal: the file only stays longer.
+func (h histories) open(key string) (history.Store, bool) {
+	if h.size <= 0 {
+		return history.Store{}, false
+	}
+	s := history.Open(h.dir, key, h.size)
+	_ = s.Compact()
+	return s, true
+}
+
+// path is where a connection's history file lives, whether or not it is on.
+func (h histories) path(key string) string { return history.Open(h.dir, key, 1).Path() }
 
 func (s switcher) Database(ctx context.Context, name, password string) (tui.Session, error) {
 	conn, t, err := s.sw.Database(ctx, name, password)
@@ -185,7 +216,11 @@ func (s switcher) Connection(ctx context.Context, name, password string) (tui.Se
 		_ = conn.Close(ctx)
 		return tui.Session{}, err
 	}
-	return tui.Session{DB: conn, Name: name, Label: label(t, conn), Store: store, Workspace: ws}, nil
+	sess := tui.Session{DB: conn, Name: name, Label: label(t, conn), Store: store, Workspace: ws}
+	if h, ok := s.hist.open(name); ok {
+		sess.History = h
+	}
+	return sess, nil
 }
 
 // promptPassword asks on the terminal, without echo. It refuses when stdin
@@ -215,6 +250,7 @@ type connStore struct {
 	path    string
 	sw      *connect.Switcher
 	tabsDir string
+	hist    histories
 }
 
 // Save writes the connection to config.toml, then moves its tabs and saved
@@ -235,6 +271,9 @@ func (s connStore) Save(old string, c tui.ConnectionInfo, password *string) ([]t
 		from, to := workspace.Open(s.tabsDir, old).Path(), workspace.Open(s.tabsDir, c.Name).Path()
 		if err := os.Rename(from, to); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return conns, fmt.Errorf("saved, but its tabs were not moved: %w", err)
+		}
+		if err := os.Rename(s.hist.path(old), s.hist.path(c.Name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return conns, fmt.Errorf("saved, but its history was not moved: %w", err)
 		}
 		if err := secret.Rename(old, c.Name); err != nil {
 			return conns, fmt.Errorf("saved, but %w", err)
@@ -266,6 +305,9 @@ func (s connStore) Delete(name string) ([]tui.ConnectionInfo, error) {
 	s.sw.SetConfig(cfg)
 	if err := os.Remove(workspace.Open(s.tabsDir, name).Path()); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return connections(cfg), fmt.Errorf("deleted, but its tabs were not removed: %w", err)
+	}
+	if err := os.Remove(s.hist.path(name)); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return connections(cfg), fmt.Errorf("deleted, but its history was not removed: %w", err)
 	}
 	if err := secret.Delete(name); err != nil {
 		return connections(cfg), fmt.Errorf("deleted, but %w", err)

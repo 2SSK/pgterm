@@ -18,6 +18,7 @@ import (
 
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/editor"
+	"github.com/2SSK/pgterm/internal/history"
 	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/meta"
 	"github.com/2SSK/pgterm/internal/sqltext"
@@ -49,6 +50,8 @@ type queries interface {
 	Load(slug string) (string, error)
 	Exists(slug string) bool
 	File(slug string) string
+	List() ([]library.Entry, error)
+	Delete(slug string) error
 }
 
 type pane int
@@ -143,6 +146,12 @@ type Model struct {
 	win       connWindow
 	ask       *passwordPrompt // the password window, when a switch needs one
 	help      picker          // the ? window
+	qwin      listWindow      // saved queries
+	hwin      listWindow      // history
+	hist      recorder        // nil: history is off
+	hentries  []history.Entry // what the history window lists
+	runSQL    string          // the text of the run in progress, for history
+	stmt      *statement      // captured by space s for :ws
 	helpOpen  bool
 	leader    bool // Space was pressed in normal mode: the next key is a command
 
@@ -184,6 +193,7 @@ type Options struct {
 	Workspace workspace.Workspace // saved tabs to restore
 	Store     saver               // saves tabs; nil: not saved
 	Library   queries             // saved queries; nil: none
+	History   recorder            // this connection's history; nil: off
 	Theme     theme.Theme         // zero value: tokyonight
 
 	NullString     string // how NULL reads in results; "" is "NULL"
@@ -211,7 +221,7 @@ func New(d database, o Options) Model {
 		db: d, label: o.Label, st: newStyles(o.Theme, o.NullString), cmdline: ti,
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
-		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(),
+		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), hwin: newHistoryWindow(), hist: o.History,
 		connStore: o.ConnStore,
 	}
 	m.restore(o.Workspace)
@@ -332,6 +342,10 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			cmd = m.win.pick.paste(msg)
 		case m.helpOpen:
 			cmd = m.help.paste(msg)
+		case m.qwin.open:
+			cmd = m.qwin.pick.paste(msg)
+		case m.hwin.open:
+			cmd = m.hwin.pick.paste(msg)
 		case m.cmdActive:
 			m.cmdline, cmd = m.cmdline.Update(msg)
 		case m.focus == paneEditor:
@@ -356,7 +370,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 				m.message = "Query cancelled."
 			}
 		}
-		cmd = m.setTx(msg.tx)
+		cmd = tea.Batch(m.setTx(msg.tx), m.remember(msg))
 
 	case controlMsg:
 		m.running = false
@@ -454,6 +468,12 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.helpOpen {
 		return m.helpKey(k)
 	}
+	if m.qwin.open {
+		return m.queriesKey(k)
+	}
+	if m.hwin.open {
+		return m.historyKey(k)
+	}
 	if m.leader {
 		m.leader = false
 		switch k.String() {
@@ -461,6 +481,12 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 			return m.openConnWindow()
 		case "w":
 			return m.setAccess(!m.write)
+		case "q":
+			return m.openQueries()
+		case "h":
+			return m.openHistory()
+		case "s":
+			return m.startSaveStatement()
 		}
 		return nil
 	}
@@ -490,12 +516,13 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	}
 	m.message = ""
 	t := m.tab()
-	if t.ed.Mode() == editor.Normal && t.ed.Pending() == "" {
-		switch k.String() {
-		case "space":
-			m.leader = true
+	if t.ed.Pending() == "" {
+		mode := t.ed.Mode()
+		switch {
+		case k.String() == "space" && (mode == editor.Normal || mode == editor.Visual || mode == editor.VisualLine):
+			m.leader = true // in visual mode, space s saves the selection
 			return nil
-		case "?":
+		case k.String() == "?" && mode == editor.Normal:
 			return m.openHelp()
 		}
 	}
@@ -648,6 +675,7 @@ func (m *Model) cmdKey(k tea.KeyPressMsg) tea.Cmd {
 	switch k.String() {
 	case "esc", "ctrl+c":
 		m.closeCmdline()
+		m.stmt = nil
 		return nil
 	case "enter":
 		line := strings.TrimSpace(m.cmdline.Value())
@@ -706,12 +734,18 @@ func (m *Model) execute(line string) tea.Cmd {
 		m.closeTab(true)
 	case "w", "w!":
 		return m.saveQuery(arg, name == "w!", false)
+	case "ws", "ws!":
+		return m.saveStatement(arg, name == "ws!")
 	case "fmt", "format":
 		m.format()
 	case "conn", "connections":
 		return m.openConnWindow()
 	case "help", "h":
 		return m.openHelp()
+	case "queries":
+		return m.openQueries()
+	case "history":
+		return m.openHistory()
 	case "tabn", "tabnext":
 		m.cur = (m.cur + 1) % len(m.tabs)
 	case "tabp", "tabprevious", "tabN", "tabNext":
@@ -1024,6 +1058,7 @@ func (m *Model) run() tea.Cmd {
 	if n == 0 {
 		return nil
 	}
+	typed := strings.TrimSpace(sql)
 	sql, isMeta, metaCmd, done := m.metaCommand(sql, n)
 	if done {
 		return metaCmd
@@ -1041,6 +1076,7 @@ func (m *Model) run() tea.Cmd {
 
 	m.running, m.runningTab = true, m.tab().id
 	m.started = time.Now()
+	m.runSQL = typed
 	m.message = ""
 
 	d, id := m.db, m.tab().id
@@ -1274,6 +1310,12 @@ func (m Model) View() tea.View {
 	}
 	if m.win.open {
 		overlay(m.connBox())
+	}
+	if m.qwin.open {
+		overlay(m.listBox(m.qwin, "Delete "+m.qwin.deleting+".sql?"), -1, 0)
+	}
+	if m.hwin.open {
+		overlay(m.listBox(m.hwin, ""), -1, 0)
 	}
 	if m.ask != nil {
 		overlay(m.askBox())
