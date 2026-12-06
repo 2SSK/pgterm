@@ -163,10 +163,10 @@ type Model struct {
 	hist      recorder        // nil: history is off
 	hentries  []history.Entry // what the history window lists
 	runSQL    string          // the text of the run in progress, for history
-	stmt      *statement      // captured by space s for :ws
+	stmt      *statement      // captured by space w in visual mode, for :ws
 	rowLimit  int             // rows kept per result; 0: all
 	helpOpen  bool
-	leader    bool // Space was pressed in normal mode: the next key is a command
+	leader    string // keys typed after space so far; " " right after space, "" when no leader sequence waits
 
 	tabs   []tab
 	cur    int // index into tabs
@@ -535,25 +535,8 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.rb != nil {
 		return m.runbookKey(k)
 	}
-	if m.leader {
-		m.leader = false
-		switch k.String() {
-		case "c":
-			return m.openConnWindow()
-		case "w":
-			return m.setAccess(!m.write)
-		case "q":
-			return m.openQueries()
-		case "h":
-			return m.openHistory()
-		case "p":
-			return m.openActivity()
-		case "s":
-			return m.startSaveStatement()
-		case "r":
-			return m.openRunbooks()
-		}
-		return nil
+	if m.leader != "" {
+		return m.leaderKey(k)
 	}
 	if m.cellOpen {
 		return m.cellKey(k.String())
@@ -561,7 +544,8 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.closing != 0 {
 		return m.confirmClose(k.String())
 	}
-	if m.tabKey(k.String()) {
+	typing := m.focus == paneEditor && m.tab().ed.Mode() == editor.Insert
+	if m.tabKey(k.String(), typing) {
 		return nil
 	}
 	switch k.String() {
@@ -585,10 +569,8 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		mode := t.ed.Mode()
 		switch {
 		case k.String() == "space" && (mode == editor.Normal || mode == editor.Visual || mode == editor.VisualLine):
-			m.leader = true // in visual mode, space s saves the selection
+			m.leader = " " // in visual mode, space w saves the selection
 			return nil
-		case k.String() == "?" && mode == editor.Normal:
-			return m.openHelp()
 		}
 	}
 	switch t.ed.Key(k) {
@@ -680,8 +662,12 @@ func (m *Model) saveQuery(name string, force, closeAfter bool) tea.Cmd {
 	}
 }
 
-// tabKey handles the tab keys, which work in every pane and mode.
-func (m *Model) tabKey(key string) bool {
+// tabKey handles the tab keys, which work in every pane and mode, except
+// that while typing ctrl+t and ctrl+w are vim's insert-mode keys.
+func (m *Model) tabKey(key string, typing bool) bool {
+	if typing && (key == "ctrl+t" || key == "ctrl+w") {
+		return false
+	}
 	switch key {
 	case "ctrl+t":
 		m.openTab(m.cur+1, "")
@@ -991,8 +977,6 @@ func (m *Model) outputKey(key string) tea.Cmd {
 		if _, ok := cellValue(m.tab().result, *g); ok {
 			m.cellOpen, m.cellTop = true, 0
 		}
-	case "?":
-		return m.openHelp()
 	case "e":
 		return m.startEdit()
 	case "x":
@@ -1213,7 +1197,7 @@ func (m Model) hint() string {
 	case mode == editor.Insert:
 		return "esc normal · " + run + " run"
 	case mode == editor.Normal:
-		return "? keys · i insert · enter run · space c connections · space w read/write · ctrl+t new tab · alt+h/l switch"
+		return "space q keys · i insert · ⏎ run · space ee connections · space fq queries · :rw writes · alt+h/l tabs"
 	default:
 		return run + " run selection · y yank · d delete · esc cancel"
 	}
@@ -1376,6 +1360,8 @@ func (m Model) View() tea.View {
 	switch {
 	case m.cmdActive:
 		parts = append(parts, m.cmdline.View())
+	case m.leader != "":
+		parts = append(parts, ansi.Truncate(m.whichKey(), m.width, "…"))
 	case m.message != "":
 		parts = append(parts, ansi.Truncate(m.message, m.width, "…"))
 	case m.focus == paneOutput && len(t.result.Columns) > 0 && len(t.result.Rows) > 0:

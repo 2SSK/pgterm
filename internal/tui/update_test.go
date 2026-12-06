@@ -1060,13 +1060,17 @@ func TestTabKeys(t *testing.T) {
 		t.Errorf("ctrl+w: tabs=%d", len(m.tabs))
 	}
 
-	t.Run("in insert mode and in the output too", func(t *testing.T) {
+	t.Run("in insert mode alt keys switch, and in the output too", func(t *testing.T) {
 		m := typeKeys(t, withSQL(&fakeDB{}, ""), "i")
 		m, _ = update(t, m, ctrl('t'))
-		if len(m.tabs) != 2 {
-			t.Error("ctrl+t in insert mode")
+		if len(m.tabs) != 1 {
+			t.Error("ctrl+t in insert mode is vim's, not a new tab")
 		}
-		m, _ = update(t, m, ctrlJ, alt(tea.KeyLeft))
+		m, _ = update(t, m, esc, ctrl('t'), char('i'), alt(tea.KeyLeft))
+		if m.cur != 0 {
+			t.Error("alt+left in insert mode")
+		}
+		m, _ = update(t, m, esc, ctrlJ, alt(tea.KeyRight), alt(tea.KeyLeft))
 		if m.cur != 0 {
 			t.Error("alt+left from the output")
 		}
@@ -1559,7 +1563,7 @@ func (f *fakeConnStore) Delete(name string) ([]ConnectionInfo, error) {
 // openWindow opens the connections window and delivers the database list.
 func openWindow(t *testing.T, m Model) Model {
 	t.Helper()
-	m, cmd := update(t, m, char(' '), char('c'))
+	m, cmd := update(t, m, char(' '), char('e'), char('e'))
 	if !m.win.open {
 		t.Fatal("space c opens the window")
 	}
@@ -1908,26 +1912,72 @@ func TestPickerSize(t *testing.T) {
 	}
 }
 
-func TestSpaceWTogglesWrite(t *testing.T) {
-	f := &fakeDB{}
-	m := withSQL(f, "")
-	m, cmd := update(t, m, char(' '), char('w'))
-	m = apply(t, m, cmd)
-	if !m.write {
-		t.Fatal("space w allows writes")
+func TestLeader(t *testing.T) {
+	m := withSQL(&fakeDB{}, "select 1")
+	m, _ = update(t, m, char(' '))
+	line := ansi.Strip(m.View().Content)
+	for _, want := range []string{"space → ", "w save", "q keys", "t tabs…", "f find…", "e explore…", "r runbooks", "a processes"} {
+		if !strings.Contains(line, want) {
+			t.Errorf("after space the bottom line lists %q:\n%s", want, line)
+		}
 	}
-	m, cmd = update(t, m, char(' '), char('w'))
-	m = apply(t, m, cmd)
+	m, _ = update(t, m, char('f'))
+	if line := ansi.Strip(m.View().Content); !strings.Contains(line, "space f → ") || !strings.Contains(line, "q queries") || !strings.Contains(line, "h history") || !strings.Contains(line, "f format") {
+		t.Errorf("after space f, the group's keys:\n%s", line)
+	}
+	m, _ = update(t, m, esc)
+	if m.leader != "" || m.tab().ed.Value() != "select 1" {
+		t.Error("esc cancels, typing nothing")
+	}
+
+	m, _ = update(t, m, char(' '), char('t'), char('o'))
+	if len(m.tabs) != 2 || m.cur != 1 {
+		t.Fatalf("space t o opens a tab: %d", len(m.tabs))
+	}
+	m, _ = update(t, m, char(' '), char('t'), char('x'))
+	if len(m.tabs) != 1 {
+		t.Fatalf("space t x closes it: %d", len(m.tabs))
+	}
+	m, _ = update(t, m, char(' '), char('q'))
+	if !m.helpOpen {
+		t.Fatal("space q opens the keybindings")
+	}
+	m, _ = update(t, m, esc, char(' '), char('w'))
+	if !m.cmdActive || m.cmdline.Value() != "w Query 1" {
+		t.Errorf("space w saves the tab, asking a name first: %q", m.cmdline.Value())
+	}
+	m, _ = update(t, m, esc, char(' '), char('z'))
+	if !strings.Contains(m.message, "space z is not a key") || m.leader != "" {
+		t.Errorf("unknown: %q", m.message)
+	}
+	m, _ = update(t, m, char(' '), char('w'))
+	m, _ = update(t, m, esc)
 	if m.write {
-		t.Fatal("space w again is read-only")
+		t.Error("no key allows writes: only :rw")
 	}
+	m, _ = update(t, m, char('?'))
+	if m.helpOpen {
+		t.Error("? is no longer the keybindings")
+	}
+
+	t.Run("in insert mode ctrl+w and ctrl+t are vim's", func(t *testing.T) {
+		m := withSQL(&fakeDB{}, "select id")
+		m, _ = update(t, m, char('A'), tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl}, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+		if len(m.tabs) != 1 || m.tab().ed.Value() != "select " {
+			t.Errorf("tabs=%d value=%q", len(m.tabs), m.tab().ed.Value())
+		}
+		m, _ = update(t, m, esc, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})
+		if len(m.tabs) != 2 {
+			t.Error("in normal mode ctrl+t still opens a tab")
+		}
+	})
 }
 
 func TestHelpWindow(t *testing.T) {
 	m := withSQL(&fakeDB{}, "select 1")
-	m, _ = update(t, m, char('?'))
+	m, _ = update(t, m, char(' '), char('q'))
 	if !m.helpOpen {
-		t.Fatal("? opens the keys window")
+		t.Fatal("space q opens the keys window")
 	}
 	box := m.st.pickerView(m.help, m.width, m.height)
 	for _, want := range []string{"Keybindings", "(type to filter)", "──  Run", "──  Session", "esc close"} {
@@ -1953,20 +2003,14 @@ func TestHelpWindow(t *testing.T) {
 			all.WriteString(b.keys + " " + b.more + " ")
 		}
 		for _, key := range []string{"ctrl+enter", "ctrl+c", ":fmt", `\dt`, `\x`, "space w", ":rw", ":ro", ":commit", ":rollback",
-			`\c`, "space c", "space q", "space h", "space s", "space p", ":ws", ":all", ":export", `\copy`, "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
+			`\c`, "space ee", "space q", "space fq", "space fh", "space ff", "space to", "space tx", "space a", "space r", ":ws", ":all", ":export", `\copy`, "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
 			if !strings.Contains(all.String(), key) {
 				t.Errorf("%q is not in the ? window", key)
 			}
 		}
 	})
-	t.Run("? from the output and :help", func(t *testing.T) {
+	t.Run(":help", func(t *testing.T) {
 		m := withSQL(&fakeDB{}, "")
-		m, _ = update(t, m, ctrlJ, char('?'))
-		if !m.helpOpen {
-			t.Error("? in the output")
-		}
-		m, _ = update(t, m, esc)
-		m, _ = update(t, m, ctrlK)
 		m, _ = ex(t, m, "help")
 		if !m.helpOpen {
 			t.Error(":help")
@@ -2079,12 +2123,6 @@ func TestReadOnlyConnection(t *testing.T) {
 	if !strings.Contains(ansi.Strip(m.accessText()), "READ ONLY") {
 		t.Errorf("status bar: %q", ansi.Strip(m.accessText()))
 	}
-	for _, keys := range [][]tea.Msg{{char(' '), char('w')}} {
-		m, cmd := update(t, m, keys...)
-		if cmd != nil || m.write || !strings.Contains(m.message, "read-only") {
-			t.Errorf("space w refused: write=%v message=%q", m.write, m.message)
-		}
-	}
 	m, cmd := ex(t, m, "rw")
 	if cmd != nil || m.write || !strings.Contains(m.message, "read_only in config.toml") {
 		t.Errorf(":rw refused: write=%v message=%q", m.write, m.message)
@@ -2099,11 +2137,11 @@ func TestReadOnlyConnection(t *testing.T) {
 		for m.win.form.current().field != rowReadOnly {
 			m, _ = update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
 		}
-		if b := boxText(m); !strings.Contains(b, "[ ] :rw and space w allowed") {
+		if b := boxText(m); !strings.Contains(b, "[ ] :rw allowed") {
 			t.Errorf("off:\n%s", b)
 		}
 		m, _ = update(t, m, char(' '))
-		if b := boxText(m); !strings.Contains(b, "[x] :rw and space w refused") {
+		if b := boxText(m); !strings.Contains(b, "[x] :rw refused") {
 			t.Errorf("space ticks it:\n%s", b)
 		}
 		m, cmd := update(t, m, ctrl('s'))
@@ -2120,9 +2158,9 @@ func TestSavedQueriesWindow(t *testing.T) {
 	m := New(&fakeDB{}, Options{Label: "x", Library: lib})
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
 
-	m, _ = update(t, m, char(' '), char('q'))
+	m, _ = update(t, m, char(' '), char('f'), char('q'))
 	if !m.qwin.open {
-		t.Fatal("space q opens saved queries")
+		t.Fatal("space f q opens saved queries")
 	}
 	box := ansi.Strip(m.listBox(m.qwin, ""))
 	for _, want := range []string{"Saved queries", "active-users", "slow-queries", "just now", "of 2"} {
@@ -2150,7 +2188,7 @@ func TestSavedQueriesWindow(t *testing.T) {
 		}
 	})
 	t.Run("another one opens in a new tab", func(t *testing.T) {
-		m, _ := update(t, m, char(' '), char('q'))
+		m, _ := update(t, m, char(' '), char('f'), char('q'))
 		m = typeKeys(t, m, "active")
 		m, _ = update(t, m, enter)
 		if len(m.tabs) != 2 || m.tab().name != "active-users" {
@@ -2158,7 +2196,7 @@ func TestSavedQueriesWindow(t *testing.T) {
 		}
 	})
 
-	m, _ = update(t, m, char(' '), char('q'))
+	m, _ = update(t, m, char(' '), char('f'), char('q'))
 	m = typeKeys(t, m, "slow")
 	m, _ = update(t, m, ctrl('x'))
 	if box := ansi.Strip(m.listBox(m.qwin, "Delete "+m.qwin.deleting+".sql?")); !strings.Contains(box, "Delete slow-queries.sql? y deletes") {
@@ -2218,9 +2256,9 @@ func TestHistory(t *testing.T) {
 		t.Errorf("a meta-command is kept as typed: %q", e.SQL)
 	}
 
-	m, _ = update(t, m, char(' '), char('h'))
+	m, _ = update(t, m, char(' '), char('f'), char('h'))
 	if !m.hwin.open {
-		t.Fatal("space h opens history")
+		t.Fatal("space f h opens history")
 	}
 	box := ansi.Strip(m.listBox(m.hwin, ""))
 	for _, want := range []string{"History", `\dt`, "select * from nope", "failed", "select n from t", "1 of 3", "ms"} {
@@ -2250,12 +2288,7 @@ func TestSaveStatement(t *testing.T) {
 	m.tab().ed.SetValue("select 1;\n\nselect 2\n  from t;")
 	m, _ = update(t, m, char('G')) // onto the second statement
 
-	m, _ = update(t, m, char(' '), char('s'))
-	if !m.cmdActive || m.cmdline.Value() != "ws " {
-		t.Fatalf("space s asks for a name: active=%v %q", m.cmdActive, m.cmdline.Value())
-	}
-	m = typeKeys(t, m, "second")
-	m, cmd := update(t, m, enter)
+	m, cmd := ex(t, m, "ws second")
 	m = apply(t, m, cmd)
 	if lib["second"] != "select 2\n  from t;\n" {
 		t.Fatalf("saved %q", lib["second"])
@@ -2279,7 +2312,7 @@ func TestSaveStatement(t *testing.T) {
 		}
 	})
 	t.Run("a selection saves what is selected", func(t *testing.T) {
-		m, _ := update(t, m, char('g'), char('g'), char('V'), char('G'), char(' '), char('s'))
+		m, _ := update(t, m, char('g'), char('g'), char('V'), char('G'), char(' '), char('w'))
 		m = typeKeys(t, m, "both")
 		m, cmd := update(t, m, enter)
 		m = apply(t, m, cmd)
@@ -2288,7 +2321,7 @@ func TestSaveStatement(t *testing.T) {
 		}
 	})
 	t.Run("esc forgets the captured statement", func(t *testing.T) {
-		m, _ := update(t, m, char(' '), char('s'), esc)
+		m, _ := update(t, m, char('V'), char(' '), char('w'), esc)
 		if m.stmt != nil || m.cmdActive {
 			t.Error("cleared")
 		}
@@ -2296,7 +2329,7 @@ func TestSaveStatement(t *testing.T) {
 	t.Run("nothing under the cursor", func(t *testing.T) {
 		m := New(&fakeDB{}, Options{Label: "x", Library: fakeLib{}})
 		m, _ = update(t, m, tea.WindowSizeMsg{Width: 100, Height: 30})
-		m, _ = update(t, m, char(' '), char('s'))
+		m, _ = ex(t, m, "ws x")
 		if m.cmdActive || !strings.Contains(m.message, "Nothing to save") {
 			t.Errorf("message = %q", m.message)
 		}
@@ -2462,9 +2495,9 @@ func TestActivityWindow(t *testing.T) {
 	}}
 	m, _ := switchModel(t, &fakeSwitcher{monitor: mon})
 	m, _ = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 40})
-	m, cmd := update(t, m, char(' '), char('p'))
+	m, cmd := update(t, m, char(' '), char('a'))
 	if !m.act.open {
-		t.Fatal("space p opens live queries")
+		t.Fatal("space a opens live queries")
 	}
 	m = runAll(t, m, cmd)
 	box := func(m Model) string { b, _, _ := m.activityBox(); return ansi.Strip(b) }

@@ -130,6 +130,11 @@ func (e *Editor) insertKey(k tea.KeyPressMsg) {
 		e.cur = e.buf.insert(e.cur, "\n")
 	case "backspace":
 		e.backspace()
+	case "ctrl+w":
+		e.deleteWordBefore()
+	case "ctrl+u":
+		e.buf.remove(span{from: pos{e.cur.row, 0}, to: e.cur})
+		e.cur.col = 0
 	case "delete":
 		e.deleteForward()
 	case "left":
@@ -190,6 +195,30 @@ func (e *Editor) backspace() {
 		e.cur = prev
 	}
 }
+
+// deleteWordBefore is insert mode's ctrl+w, as in vim: the blanks before
+// the cursor, then the word (letters, digits, _) or the run of punctuation
+// before them. At the start of a line it joins the line to the one above.
+func (e *Editor) deleteWordBefore() {
+	if e.cur.col == 0 {
+		e.backspace()
+		return
+	}
+	line, c := e.buf.lines[e.cur.row], e.cur.col
+	for c > 0 && unicode.IsSpace(line[c-1]) {
+		c--
+	}
+	if c > 0 {
+		word := isWordRune(line[c-1])
+		for c > 0 && !unicode.IsSpace(line[c-1]) && isWordRune(line[c-1]) == word {
+			c--
+		}
+	}
+	e.buf.remove(span{from: pos{e.cur.row, c}, to: e.cur})
+	e.cur.col = c
+}
+
+func isWordRune(r rune) bool { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
 
 func (e *Editor) deleteForward() {
 	switch {

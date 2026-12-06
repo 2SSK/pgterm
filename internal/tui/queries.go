@@ -171,7 +171,7 @@ type statement struct {
 	n   int
 }
 
-// startSaveStatement is space s: it takes the statement under the cursor,
+// startSaveStatement is space w in visual mode, and :ws: it takes the statement under the cursor,
 // or the selection, and asks for a name with :ws.
 func (m *Model) startSaveStatement() tea.Cmd {
 	sql, n := m.target()
@@ -186,7 +186,7 @@ func (m *Model) startSaveStatement() tea.Cmd {
 	return m.cmdline.Focus()
 }
 
-// saveStatement is :ws name: the statement captured by space s, else the
+// saveStatement is :ws name: the statement captured by space w in visual mode, else the
 // one under the cursor, saved as a query. The tab is left as it is: it
 // holds more than this statement, so it is not linked to the file.
 func (m *Model) saveStatement(name string, force bool) tea.Cmd {

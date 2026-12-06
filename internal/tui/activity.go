@@ -28,7 +28,7 @@ type Monitor interface {
 // pg_activity does by default.
 const activityRefresh = 2 * time.Second
 
-// activityWindow shows the server's processes as a sheet (space p),
+// activityWindow shows the server's processes as a sheet (space a),
 // refreshed every 2 s while it is open.
 type activityWindow struct {
 	open      bool

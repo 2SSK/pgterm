@@ -101,7 +101,7 @@ func (m *Model) startRunbook(path string) tea.Cmd {
 	case m.running:
 		return refuse("A query is still running.")
 	case !m.write:
-		return refuse("A runbook writes: :rw (space w) first.")
+		return refuse("A runbook writes: :rw first.")
 	case m.tx != db.TxIdle:
 		return refuse("A transaction is open: :commit or :rollback it first.")
 	}
@@ -269,8 +269,6 @@ func (m *Model) runbookKey(k tea.KeyPressMsg) tea.Cmd {
 		m.message = m.st.warn.Render("Abort the runbook? Every step rolls back; nothing is saved. y/n")
 	case "ctrl+j":
 		m.focus = paneOutput
-	case "?":
-		return m.openHelp()
 	default:
 		m.message = "In a runbook: n next step · u undo the last · C commit · A abort · ctrl+j results"
 	}

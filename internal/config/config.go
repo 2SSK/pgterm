@@ -142,7 +142,7 @@ func (c Connection) validate() error {
 		return errors.New("url is required")
 	}
 	if hasPassword(c.URL) {
-		return errors.New("url holds a password: save it from the connection form (space c), or use ~/.pgpass or PGPASSWORD, so this file is safe to share")
+		return errors.New("url holds a password: save it from the connection form (space ee), or use ~/.pgpass or PGPASSWORD, so this file is safe to share")
 	}
 	if s := c.SSH; s != nil {
 		switch {
@@ -217,7 +217,7 @@ const Template = `# pgterm configuration.
 # 0 loads every row.
 # row_limit = 1000
 
-# Statements kept in each connection's history (space h), newest first.
+# Statements kept in each connection's history (space fh), newest first.
 # 0 keeps no history.
 # history_size = 10000
 
@@ -236,7 +236,7 @@ const Template = `# pgterm configuration.
 # keyword = "#bb9af7"
 
 # Named connections: start one with "pgterm <name>", or add, edit and
-# delete them in pgterm with space c.
+# delete them in pgterm with space ee.
 # The url holds no password. pgterm uses, in order: PGPASSWORD, ~/.pgpass,
 # the one saved in the system keyring from the connection form, then asks.
 # SSL options go in the url: sslmode, sslrootcert, sslcert, sslkey.
@@ -249,7 +249,7 @@ const Template = `# pgterm configuration.
 # [connections.prod]
 # url = "postgres://app@db.internal:5432/app?sslmode=verify-full"
 # group = "production"   # connections are listed under their group
-# read_only = true       # :rw and space w are refused for this connection
+# read_only = true       # :rw is refused for this connection
 #
 # [connections.prod.ssh]
 # host = "bastion.example.com"

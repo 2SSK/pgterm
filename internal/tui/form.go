@@ -410,9 +410,9 @@ func (m Model) formBox(f *connForm) (box string, cx, cy int) {
 		focused := n == f.focus
 		if r.field == rowReadOnly {
 			label := fit("read-only", labelW, false)
-			box := "[ ] :rw and space w allowed"
+			box := "[ ] :rw allowed"
 			if f.readOnly {
-				box = "[x] :rw and space w refused, for production"
+				box = "[x] :rw refused, for production"
 			}
 			if focused {
 				label, box = m.st.header.Render(label), m.st.header.Render(box)

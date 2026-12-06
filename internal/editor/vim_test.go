@@ -38,6 +38,14 @@ func TestVimGrammar(t *testing.T) {
 		{"S keeps indent", "  abc\nd", "Sx<esc>", "  x\nd", -1, 0},
 		{"cc", "a\nb", "ccz<esc>", "z\nb", -1, 0},
 		{"3x", "abcdef", "3x", "def", -1, 0},
+
+		// insert-mode deletions, as in vim
+		{"i ctrl+w deletes the word before", "select id", "A<c-w><esc>", "select ", 0, 6},
+		{"i ctrl+w takes spaces, then the word", "select id  ", "A<c-w><esc>", "select ", -1, 0},
+		{"i ctrl+w stops at punctuation", "where o.id", "A<c-w><esc>", "where o.", -1, 0},
+		{"i ctrl+w deletes a run of punctuation", "a >=", "A<c-w><esc>", "a ", -1, 0},
+		{"i ctrl+w at the start joins lines", "a\nb", "jI<c-w><esc>", "ab", -1, 0},
+		{"i ctrl+u deletes to the line start", "select id\nx", "A<c-u><esc>", "\nx", -1, 0},
 		{"X", "abc", "$X", "ac", -1, 0},
 		{"2dd", "a\nb\nc", "2dd", "c", -1, 0},
 		{"d3j clamps to the last line", "a\nb", "d3j", "", -1, 0},
