@@ -7,13 +7,17 @@ on:
 jobs:
   ci:
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["15", "16", "17", "18", "19"]
 
     services:
       postgres:
-        image: postgres:18
+        image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_USER: pgterm
-          POSTGRES_PASSWORD: pgterm
+          POSTGRES_PASSWORD: ci-secret # unlike the user name, so tests can tell them apart
           POSTGRES_DB: pgterm_test
         ports:
           - 5432:5432
@@ -24,7 +28,9 @@ jobs:
           --health-retries 5
 
     env:
-      PGTERM_DSN: postgres://pgterm:pgterm@localhost:5432/pgterm_test?sslmode=disable
+      PGTERM_DSN: postgres://pgterm:ci-secret@localhost:5432/pgterm_test?sslmode=disable
+      # pgterm's own connections ignore a password written in a URL
+      PGPASSWORD: ci-secret
 
     steps:
       - uses: actions/checkout@v5
