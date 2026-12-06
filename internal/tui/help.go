@@ -33,7 +33,7 @@ var bindings = []binding{
 	{"Queries", "space fh", "History", "Also :history. Every statement run on this connection, newest first; ⏎ opens it in a tab. Kept in ~/.local/state/pgterm/history, the newest history_size (10000)."},
 
 	{"Tabs", "space to", "New tab", "Also ctrl+t and :tabnew [name]. Tabs are kept per connection."},
-	{"Tabs", "space tx", "Close the tab", "Also ctrl+w and :q, which quits on the last tab. A tab with ● asks first; :q! does not. In insert mode ctrl+t and ctrl+w are vim's: ctrl+w deletes the word before the cursor."},
+	{"Tabs", "space q", "Close the tab", "Also space tx, ctrl+w and :q, which quits on the last tab. A tab with ● asks first; :q! does not. In insert mode ctrl+t and ctrl+w are vim's: ctrl+w deletes the word before the cursor."},
 	{"Tabs", "alt+h / alt+l", "Previous / next tab", "Also alt+← alt+→, gt and gT."},
 	{"Tabs", "alt+1 … alt+9", "Go to tab n", "Also {n}gt."},
 	{"Tabs", ":tabname", "Rename the tab", ""},
@@ -55,7 +55,7 @@ var bindings = []binding{
 	{"Editor", "w b e", "Word motions", "Also W B E 0 ^ $ gg G f t F T ; , with counts."},
 	{"Editor", "x r ~ J", "Small edits", "Also X D C s S Y."},
 
-	{"App", "space q", "Keybindings", "Also :help. After space, the bottom line lists the keys that can follow."},
+	{"App", "?", "Keybindings", "Also :help. After space, the bottom line lists the keys that can follow."},
 	{"App", "alt+backspace", "Delete a word in a text box", "Also ctrl+w; alt+d deletes the next word. A word is letters, digits and _, so in a URL or path it stops at : / @ ."},
 	{"App", ":qa", "Quit", "Refused during a transaction; :qa! quits anyway and the server rolls back."},
 }

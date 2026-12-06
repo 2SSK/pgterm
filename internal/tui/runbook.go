@@ -269,6 +269,8 @@ func (m *Model) runbookKey(k tea.KeyPressMsg) tea.Cmd {
 		m.message = m.st.warn.Render("Abort the runbook? Every step rolls back; nothing is saved. y/n")
 	case "ctrl+j":
 		m.focus = paneOutput
+	case "?":
+		return m.openHelp()
 	default:
 		m.message = "In a runbook: n next step · u undo the last · C commit · A abort · ctrl+j results"
 	}

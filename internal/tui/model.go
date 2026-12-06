@@ -585,6 +585,8 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		case k.String() == "space" && (mode == editor.Normal || mode == editor.Visual || mode == editor.VisualLine):
 			m.leader = " " // in visual mode, space w saves the selection
 			return nil
+		case k.String() == "?" && mode == editor.Normal:
+			return m.openHelp()
 		}
 	}
 	act := t.ed.Key(k)
@@ -993,6 +995,8 @@ func (m *Model) outputKey(key string) tea.Cmd {
 		if _, ok := cellValue(m.tab().result, *g); ok {
 			m.cellOpen, m.cellTop = true, 0
 		}
+	case "?":
+		return m.openHelp()
 	case "e":
 		return m.startEdit()
 	case "x":
@@ -1213,7 +1217,7 @@ func (m Model) hint() string {
 	case mode == editor.Insert:
 		return "esc normal · " + run + " run"
 	case mode == editor.Normal:
-		return "space q keys · i insert · ⏎ run · space ee connections · space fq queries · :rw writes · alt+h/l tabs"
+		return "? keys · i insert · ⏎ run · space ee connections · space fq queries · :rw writes · alt+h/l tabs"
 	default:
 		return run + " run selection · y yank · d delete · esc cancel"
 	}

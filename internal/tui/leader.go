@@ -25,7 +25,7 @@ var leaderKeys = []leaderKey{
 		}
 		return m.ctrlS()
 	}},
-	{"q", "keys", func(m *Model, _ bool) tea.Cmd { return m.openHelp() }},
+	{"q", "close", func(m *Model, _ bool) tea.Cmd { m.closeTab(false); return nil }},
 	{"to", "new tab", func(m *Model, _ bool) tea.Cmd {
 		m.openTab(m.cur+1, "")
 		m.focus = paneEditor

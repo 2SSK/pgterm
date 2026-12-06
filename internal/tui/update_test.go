@@ -1943,7 +1943,7 @@ func TestLeader(t *testing.T) {
 	m := withSQL(&fakeDB{}, "select 1")
 	m, _ = update(t, m, char(' '))
 	line := ansi.Strip(m.View().Content)
-	for _, want := range []string{"space → ", "w save", "q keys", "t tabs…", "f find…", "e explore…", "r runbooks", "a processes"} {
+	for _, want := range []string{"space → ", "w save", "q close", "t tabs…", "f find…", "e explore…", "r runbooks", "a processes"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("after space the bottom line lists %q:\n%s", want, line)
 		}
@@ -1965,9 +1965,13 @@ func TestLeader(t *testing.T) {
 	if len(m.tabs) != 1 {
 		t.Fatalf("space t x closes it: %d", len(m.tabs))
 	}
-	m, _ = update(t, m, char(' '), char('q'))
+	m, _ = update(t, m, char(' '), char('t'), char('o'), char(' '), char('q'))
+	if len(m.tabs) != 1 {
+		t.Fatalf("space q closes the tab: %d", len(m.tabs))
+	}
+	m, _ = update(t, m, char('?'))
 	if !m.helpOpen {
-		t.Fatal("space q opens the keybindings")
+		t.Fatal("? opens the keybindings")
 	}
 	m, _ = update(t, m, esc, char(' '), char('w'))
 	if !m.cmdActive || m.cmdline.Value() != "w Query 1" {
@@ -1981,10 +1985,6 @@ func TestLeader(t *testing.T) {
 	m, _ = update(t, m, esc)
 	if m.write {
 		t.Error("no key allows writes: only :rw")
-	}
-	m, _ = update(t, m, char('?'))
-	if m.helpOpen {
-		t.Error("? is no longer the keybindings")
 	}
 
 	t.Run("in insert mode ctrl+w and ctrl+t are vim's", func(t *testing.T) {
@@ -2002,9 +2002,9 @@ func TestLeader(t *testing.T) {
 
 func TestHelpWindow(t *testing.T) {
 	m := withSQL(&fakeDB{}, "select 1")
-	m, _ = update(t, m, char(' '), char('q'))
+	m, _ = update(t, m, char('?'))
 	if !m.helpOpen {
-		t.Fatal("space q opens the keys window")
+		t.Fatal("? opens the keys window")
 	}
 	box := m.st.pickerView(m.help, m.width, m.height)
 	for _, want := range []string{"Keybindings", "(type to filter)", "──  Run", "──  Session", "esc close"} {
