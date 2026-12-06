@@ -1,7 +1,7 @@
 # pgterm keybindings
 
-Every key pgterm binds. The same list, searchable, is inside pgterm:
-`space q`. A test checks that each key in that window is also in this file.
+Every key pgterm binds. The same list, searchable, is inside pgterm: press
+`?`. A test checks that each key in that window is also in this file.
 
 Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 `space x` is Space, then x (the leader key, in normal mode), `⏎` is Enter.
@@ -15,7 +15,7 @@ the bottom line lists what can follow; `esc` cancels.
 | Keys | Does |
 |---|---|
 | `space w` | Save the tab as a query; in visual mode, the selection |
-| `space q` | Keybindings (this list) |
+| `space q` | Close the tab (also `space tx`) |
 | `space to` / `space tx` | New tab / close tab |
 | `space fq` | Find saved queries |
 | `space fh` | Find in history |
@@ -34,7 +34,7 @@ Writes are never a key: `:rw` allows them, `:ro` goes back.
  NORMAL  local · me@db:5432/app   READ ← mode, connection, access
   id  name        …                   ← results
  first 1000 rows · more not loaded …  ← footer
- space q keys · i insert · ⏎ run …   ← hints, messages, the : line
+ ? keys · i insert · ⏎ run …         ← hints, messages, the : line
 ```
 
 ## Running SQL
@@ -141,7 +141,7 @@ Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the passwor
 | Key | Does |
 |---|---|
 | `space to` | New tab (also `ctrl+t`, `:tabnew [name]`) |
-| `space tx` | Close the tab (also `ctrl+w`, `:q`, which quits on the last tab). A tab with `●` asks first; `:q!` does not. In insert mode `ctrl+t` and `ctrl+w` are vim's, not tab keys |
+| `space q` | Close the tab (also `space tx`, `ctrl+w`, `:q`, which quits on the last tab). A tab with `●` asks first; `:q!` does not. In insert mode `ctrl+t` and `ctrl+w` are vim's, not tab keys |
 | `alt+h / alt+l` | Previous / next tab (also `alt+←` `alt+→`, `gT` `gt`) |
 | `alt+1 … alt+9` | Go to tab n (also `{n}gt`) |
 | `:tabname` | Rename the tab |
@@ -240,6 +240,6 @@ Text objects, after `d` `c` `y` or in visual mode: `iw` `aw` `iW` `aW`,
 
 | Key | Does |
 |---|---|
-| `space q` | Keybindings (also `:help`): type to filter |
+| `?` | Keybindings (also `:help`): type to filter |
 | `alt+backspace` | In any text box (form, filters, `:` line, password): delete the word before the cursor (also `ctrl+w`); `alt+d` the word after. A word is letters, digits and `_`, so in a URL it stops at `:` `/` `@` |
 | `:qa` | Quit |

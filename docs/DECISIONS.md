@@ -94,8 +94,8 @@ and `ctrl+u` (delete to the line's start), so the tab keys `ctrl+t` and
 
 **Leader keys, from the author's Neovim.** `space` is the leader, as
 `<leader>` in a Neovim config, and the defaults copy the author's: `space w`
-saves, `space q` lists the keys (the only key for it: `?` is free for
-backward search later), `space to`/`space tx` open and close a tab, and
+saves, `space q` closes the tab (as `<leader>q` quits a window there),
+`space to`/`space tx` open and close a tab, `?` lists the keys, and
 which-key-style groups gather the rest: `f` find (`fq` saved queries, `fh`
 history, `ff` format), `e` explore (`ee` connections), then `r` runbooks
 and `a` live queries (processes). After `space` the bottom line lists what
@@ -607,7 +607,7 @@ element.
   SQL in queries and history.
 - **Type to filter, always**; navigation is arrows and `ctrl+j`/`ctrl+k`, so
   `ctrl+n`, `ctrl+e`, `ctrl+x` stay free for new, edit, delete.
-- **`space q` lists every key**, right-aligned in groups, with a line of detail,
+- **`?` lists every key**, right-aligned in groups, with a line of detail,
   searchable; a test keeps it and [KEYBINDINGS.md](KEYBINDINGS.md) in step.
 - **Text boxes delete words as shells do.** bubbles' text input breaks
   words only at spaces, so `alt+backspace` in a URL or a path (no spaces)

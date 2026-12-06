@@ -19,7 +19,7 @@ make build                      # → bin/pgterm
 ./bin/pgterm postgres://me@localhost:5432/app
 ```
 
-The first run writes `~/.config/pgterm/config.toml`, with every option explained. Press `space q` inside pgterm for every key.
+The first run writes `~/.config/pgterm/config.toml`, with every option explained. Press `?` inside pgterm for every key.
 
 ## Documentation
 
