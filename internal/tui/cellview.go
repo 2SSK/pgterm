@@ -92,6 +92,8 @@ func (st styles) recordView(res db.Result, g gridCursor, width, height int) stri
 	row := res.Rows[g.row]
 	for col := range res.Columns {
 		if len(out) >= height-1 {
+			// Never hide fields silently: the last line says what is left.
+			out[len(out)-1] = st.dim.Render(fmt.Sprintf(" … %d more fields · f shows them all", len(res.Columns)-col+1))
 			break
 		}
 		var v []byte

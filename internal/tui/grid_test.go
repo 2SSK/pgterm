@@ -171,3 +171,16 @@ func TestFitCursor(t *testing.T) {
 		}
 	})
 }
+
+func TestRecordViewSaysWhatIsHidden(t *testing.T) {
+	st := newStyles(theme.TokyoNight(), "NULL")
+	res := bigResult(3) // 7 columns
+	small := ansi.Strip(st.recordView(res, gridCursor{}, 80, 6))
+	if !strings.Contains(small, "… 4 more fields · f shows them all") || strings.Contains(small, "created_at") {
+		t.Errorf("a short pane says how many fields it hides:\n%s", small)
+	}
+	tall := ansi.Strip(st.recordView(res, gridCursor{}, 80, 20))
+	if strings.Contains(tall, "more fields") || !strings.Contains(tall, "meta") {
+		t.Errorf("a tall pane shows them all:\n%s", tall)
+	}
+}
