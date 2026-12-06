@@ -376,16 +376,18 @@ func (m *Model) switched(msg switchedMsg) tea.Cmd {
 		m.restore(msg.sess.Workspace)
 	}
 	m.message = "Connected to " + msg.what + " · read-only session · :rw allows writes"
+	m.index, m.comp, m.ddlPending = nil, nil, false
+	catalog := m.loadCatalog()
 	if ask == nil || !ask.save || ask.saveAs == "" || m.connStore == nil {
-		return nil
+		return catalog
 	}
 	store, name, password := m.connStore, ask.saveAs, ask.input.Value()
-	return func() tea.Msg {
+	return tea.Batch(catalog, func() tea.Msg {
 		if err := store.SavePassword(name, password); err != nil {
 			return noteMsg{m.st.err.Render("Connected, but the password was not saved: " + err.Error())}
 		}
 		return noteMsg{"Connected to " + name + " · password saved to the keyring · :rw allows writes"}
-	}
+	})
 }
 
 // connBox draws the window: the list, or the form in the same frame. cx is

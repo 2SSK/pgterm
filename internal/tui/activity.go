@@ -21,6 +21,7 @@ type Monitor interface {
 	Activity(ctx context.Context) ([]db.Backend, error)
 	CancelBackend(ctx context.Context, pid int) (bool, error)
 	TerminateBackend(ctx context.Context, pid int) (bool, error)
+	Catalog(ctx context.Context) (db.Catalog, error) // for completion
 	Close(ctx context.Context) error
 }
 

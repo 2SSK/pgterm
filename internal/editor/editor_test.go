@@ -356,3 +356,16 @@ func TestInsertEscape(t *testing.T) {
 		t.Errorf("another key between j and k breaks the sequence: %q", e.Value())
 	}
 }
+
+func TestCompleteWord(t *testing.T) {
+	e := newWith("select * from or\nlimit 1")
+	keys(t, e, "A")
+	e.CompleteWord(14, "orders")
+	if e.Value() != "select * from orders\nlimit 1" || e.Mode() != Insert || e.Offset() != 20 {
+		t.Fatalf("value %q mode %v offset %d", e.Value(), e.Mode(), e.Offset())
+	}
+	keys(t, e, " o<esc>u")
+	if e.Value() != "select * from or\nlimit 1" {
+		t.Errorf("one undo takes back the whole insert, the completion too: %q", e.Value())
+	}
+}

@@ -17,6 +17,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/2SSK/pgterm/internal/complete"
 	"github.com/2SSK/pgterm/internal/db"
 	"github.com/2SSK/pgterm/internal/editor"
 	"github.com/2SSK/pgterm/internal/history"
@@ -158,15 +159,20 @@ type Model struct {
 	rb        *runbookView    // the runbook in progress
 	rbDir     string          // runbook files; "" for none
 	rbLogDir  string          // where runbook logs go
-	cedit     *cellEdit       // the edit window, when open
-	jpick     *jsonPicker     // which place of a jsonb value to edit
-	hist      recorder        // nil: history is off
-	hentries  []history.Entry // what the history window lists
-	runSQL    string          // the text of the run in progress, for history
-	stmt      *statement      // captured by space w in visual mode, for :ws
-	rowLimit  int             // rows kept per result; 0: all
-	helpOpen  bool
-	leader    string // keys typed after space so far; " " right after space, "" when no leader sequence waits
+
+	index      *complete.Index // the catalog for completion; nil until read
+	comp       *completion     // the suggestion list, when open
+	compHidden int             // ctrl+e hid the list for the word starting here; -1 none
+	ddlPending bool            // a statement changed the catalog; reload when it is visible
+	cedit      *cellEdit       // the edit window, when open
+	jpick      *jsonPicker     // which place of a jsonb value to edit
+	hist       recorder        // nil: history is off
+	hentries   []history.Entry // what the history window lists
+	runSQL     string          // the text of the run in progress, for history
+	stmt       *statement      // captured by space w in visual mode, for :ws
+	rowLimit   int             // rows kept per result; 0: all
+	helpOpen   bool
+	leader     string // keys typed after space so far; " " right after space, "" when no leader sequence waits
 
 	tabs   []tab
 	cur    int // index into tabs
@@ -239,7 +245,7 @@ func New(d database, o Options) Model {
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
 		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), rowLimit: o.RowLimit, hwin: newHistoryWindow(), act: newActivityWindow(), hist: o.History,
-		rbwin: newRunbooksWindow(), rbDir: o.Runbooks, rbLogDir: o.RunbookLogs,
+		rbwin: newRunbooksWindow(), rbDir: o.Runbooks, rbLogDir: o.RunbookLogs, compHidden: -1,
 		connStore: o.ConnStore,
 	}
 	m.restore(o.Workspace)
@@ -323,7 +329,7 @@ func (m *Model) tabByID(id int) *tab {
 }
 
 func (m Model) Init() tea.Cmd {
-	return nil
+	return m.loadCatalog()
 }
 
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
@@ -404,7 +410,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.err == nil {
 			m.checkEdit(m.runSQL, msg.result)
 		}
-		cmd = tea.Batch(m.setTx(msg.tx), m.remember(msg))
+		cmd = tea.Batch(m.setTx(msg.tx), m.remember(msg), m.catalogChanged(msg.result.Tag, msg.tx))
 
 	case controlMsg:
 		m.running = false
@@ -413,7 +419,7 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if msg.err != nil {
 			m.message = m.st.err.Render(errorText(msg.err))
 		}
-		cmd = m.setTx(msg.tx)
+		cmd = tea.Batch(m.setTx(msg.tx), m.catalogChanged("", msg.tx))
 
 	case cancelSentMsg:
 		if msg.err != nil {
@@ -439,6 +445,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case runbookMsg:
 		cmd = m.runbookDone(msg)
+
+	case catalogMsg:
+		m.catalogLoaded(msg)
 
 	case monitorOpenedMsg, activityMsg, activityTickMsg, signalledMsg:
 		cmd = m.activityUpdate(msg)
@@ -535,6 +544,11 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.rb != nil {
 		return m.runbookKey(k)
 	}
+	if m.comp != nil && m.focus == paneEditor && m.tab().ed.Mode() == editor.Insert {
+		if cmd, used := m.completionKey(k); used {
+			return cmd
+		}
+	}
 	if m.leader != "" {
 		return m.leaderKey(k)
 	}
@@ -573,7 +587,9 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 	}
-	switch t.ed.Key(k) {
+	act := t.ed.Key(k)
+	m.suggest(k)
+	switch act {
 	case editor.Run:
 		return m.run()
 	case editor.Command:
@@ -1416,6 +1432,13 @@ func (m Model) View() tea.View {
 		p := m.help
 		p.hint = m.st.dim.Render(p.hint)
 		overlay(m.st.pickerView(p, m.width, m.height), -1, 0)
+	}
+	if m.comp != nil && !m.full {
+		box, x, y := m.completionBox()
+		content = lipgloss.NewCompositor(
+			lipgloss.NewLayer(content),
+			lipgloss.NewLayer(box).X(x).Y(y).Z(1),
+		).Render()
 	}
 	if m.cellOpen {
 		box := m.st.cellBox(t.result, t.grid, m.width, m.height, m.cellTop)

@@ -1108,6 +1108,27 @@ func apply(t *testing.T, m Model, cmd tea.Cmd) Model {
 	return m
 }
 
+// applyAll runs a command, every command of a batch, and feeds their
+// messages back in order.
+func applyAll(t *testing.T, m Model, cmd tea.Cmd) Model {
+	t.Helper()
+	if cmd == nil {
+		return m
+	}
+	msg := cmd()
+	if batch, ok := msg.(tea.BatchMsg); ok {
+		for _, c := range batch {
+			m = applyAll(t, m, c)
+		}
+		return m
+	}
+	if _, ok := msg.(tickMsg); ok {
+		return m
+	}
+	m, _ = update(t, m, msg)
+	return m
+}
+
 func TestSavedQueriesAndTheDot(t *testing.T) {
 	lib := fakeLib{}
 	m := New(&fakeDB{}, Options{Label: "x", Library: lib})
@@ -1415,6 +1436,12 @@ func (f *fakeMonitor) TerminateBackend(_ context.Context, pid int) (bool, error)
 	return true, nil
 }
 func (f *fakeMonitor) Close(context.Context) error { f.closed = true; return nil }
+func (f *fakeMonitor) Catalog(context.Context) (db.Catalog, error) {
+	return db.Catalog{SearchPath: []string{"pg_catalog", "public"}, Relations: []db.Relation{
+		{Schema: "public", Name: "orders", Quoted: "orders", Kind: 'r', Columns: []db.CatalogColumn{{Name: "id", Quoted: "id", Type: "integer"}, {Name: "status", Quoted: "status", Type: "text"}}},
+		{Schema: "public", Name: "order_items", Quoted: "order_items", Kind: 'r'},
+	}}, nil
+}
 
 func (s *fakeSwitcher) check(password string) error {
 	s.typed = append(s.typed, password)
@@ -2049,7 +2076,7 @@ func TestPasswordWindow(t *testing.T) {
 	if m.ask != nil || m.connName != "prod" || cmd == nil {
 		t.Fatalf("the right password connects: ask=%v conn=%q", m.ask, m.connName)
 	}
-	m = apply(t, m, cmd)
+	m = applyAll(t, m, cmd)
 	if store.passwords["prod"] != "right" || !strings.Contains(m.message, "saved to the keyring") {
 		t.Errorf("saved=%v message=%q", store.passwords, m.message)
 	}

@@ -214,6 +214,20 @@ func (e *Editor) ReplaceRange(start, end int, text string) {
 	e.scroll()
 }
 
+// CompleteWord replaces the bytes from start to the cursor with text, in
+// insert mode, as accepting a completion does: it is part of the insert, so
+// one undo takes it back with the rest of what was typed.
+func (e *Editor) CompleteWord(start int, text string) {
+	if e.mode != Insert {
+		return
+	}
+	from := e.buf.posAt(min(start, e.Offset()))
+	e.buf.remove(span{from: from, to: e.cur})
+	e.cur = e.buf.insert(from, text)
+	e.sticky = e.cur.col
+	e.scroll()
+}
+
 // clampCol keeps the cursor on a character in normal and visual mode, and
 // allows the position after the last character in insert mode.
 func (e *Editor) clampCol() {
