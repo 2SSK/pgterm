@@ -1,10 +1,30 @@
 # pgterm keybindings
 
-Every key pgterm binds. The same list, searchable, is inside pgterm: press `?`.
-A test checks that each key in the `?` window is also in this file.
+Every key pgterm binds. The same list, searchable, is inside pgterm:
+`space q`. A test checks that each key in that window is also in this file.
 
 Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 `space x` is Space, then x (the leader key, in normal mode), `⏎` is Enter.
+
+## Leader (`space`)
+
+In the editor's normal mode, `space` starts a command, as a `<leader>` in
+Neovim. Some are one key, others a group letter and a key. After `space`
+the bottom line lists what can follow; `esc` cancels.
+
+| Keys | Does |
+|---|---|
+| `space w` | Save the tab as a query; in visual mode, the selection |
+| `space q` | Keybindings (this list) |
+| `space to` / `space tx` | New tab / close tab |
+| `space fq` | Find saved queries |
+| `space fh` | Find in history |
+| `space ff` | Format the statement |
+| `space ee` | Connections and databases |
+| `space r` | Runbooks |
+| `space a` | Live queries (the server's processes) |
+
+Writes are never a key: `:rw` allows them, `:ro` goes back.
 
 ## Screen
 
@@ -14,7 +34,7 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
  NORMAL  local · me@db:5432/app   READ ← mode, connection, access
   id  name        …                   ← results
  first 1000 rows · more not loaded …  ← footer
- ? keys · i insert · enter run …      ← hints, messages, the : line
+ space q keys · i insert · ⏎ run …   ← hints, messages, the : line
 ```
 
 ## Running SQL
@@ -25,7 +45,7 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 | `ctrl+enter` | Run, from any mode. Where the terminal cannot tell `ctrl+enter` from `⏎`, `ctrl+r` runs |
 | `ctrl+c` | Cancel the running query (the server stops it with 57014; the session stays usable). When nothing runs, `ctrl+c` is `:q` |
 | `:all` | Run the statement again without the row limit. Results normally stop at `row_limit` (1000) rows |
-| `=` | Format the statement (also `:fmt`). Left alone if formatting would change the query; `u` undoes it |
+| `space ff` | Format the statement (also `=` and `:fmt`). Left alone if formatting would change the query; `u` undoes it |
 | `\dt \d name` | psql meta-commands: `\l`, `\d [name]`, `\dt`, `\dv`, `\dm`, `\di`, `\ds`, `\dn`, `\df`, `\du`, with psql patterns (`\dt public.ord*`) |
 | `\x` | Toggle the record view: one row at a time, one column per line |
 | `:export f.csv` | Write the result shown to a file: `.csv`, `.json`, `.md` or `.xlsx`. A result cut at the row limit is exported cut, and the message says so. Never replaces a file: `:export!` does |
@@ -35,11 +55,11 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 
 | Key | Does |
 |---|---|
-| `space w` | Toggle read-only / writes (also `:rw`, `:ro`). Every session starts `READ`. A connection marked `read_only` shows `READ ONLY` and refuses |
+| `:rw` | Allow writes; `:ro` goes back. Every session starts `READ`. A typed command on purpose, never a key. A connection marked `read_only` shows `READ ONLY` and refuses |
 | `:commit` | Commit. In `WRITE`, the first statement opens a transaction; the bar shows `TRANSACTION mm:ss` |
 | `:rollback` | Roll back; the only way out of `FAILED TRANSACTION` |
-| `space c` | Connections window (also `:conn`, or `\c` alone) |
-| `space p` | Live queries (also `:activity`): a live sheet of the server's processes |
+| `space ee` | Connections window (also `:conn`, or `\c` alone) |
+| `space a` | Live queries (also `:activity`): a live sheet of the server's processes |
 | `space r` | Runbooks (also `:runbook`): run a `.sql` file step by step in one transaction, see below |
 | `\c name` | Switch database on the same server; your tabs stay |
 | `ctrl+r` | In the connection form and the password window: show or hide the password |
@@ -111,21 +131,20 @@ Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the passwor
 
 | Key | Does |
 |---|---|
-| `space q` | Saved queries (also `:queries`): `⏎` opens one in a tab, `ctrl+x` deletes the file |
-| `space s` | Save the statement under the cursor, or the selection, as a query: asks a name with `:ws name` (`:ws!` replaces). The tab is left as it is |
-| `space h` | History of this connection (also `:history`), newest first: `⏎` opens a statement in a tab |
-| `ctrl+s` | Save the whole tab as a query (`:w name`; `:w!` replaces) |
+| `space fq` | Saved queries (also `:queries`): `⏎` opens one in a tab, `ctrl+x` deletes the file |
+| `space w` | Save the whole tab as a query (also `ctrl+s`, `:w name`; `:w!` replaces). In visual mode, save the selection |
+| `:ws name` | Save the statement under the cursor as a query (`:ws!` replaces); the tab is left as it is |
+| `space fh` | History of this connection (also `:history`), newest first: `⏎` opens a statement in a tab |
 
 ## Tabs
 
 | Key | Does |
 |---|---|
-| `ctrl+t` | New tab (also `:tabnew [name]`) |
-| `ctrl+w` | Close the tab (also `:q`, which quits on the last tab). A tab with `●` asks first; `:q!` does not |
+| `space to` | New tab (also `ctrl+t`, `:tabnew [name]`) |
+| `space tx` | Close the tab (also `ctrl+w`, `:q`, which quits on the last tab). A tab with `●` asks first; `:q!` does not. In insert mode `ctrl+t` and `ctrl+w` are vim's, not tab keys |
 | `alt+h / alt+l` | Previous / next tab (also `alt+←` `alt+→`, `gT` `gt`) |
 | `alt+1 … alt+9` | Go to tab n (also `{n}gt`) |
 | `:tabname` | Rename the tab |
-| `ctrl+s` | Save as a named query, see above |
 
 ## Results
 
@@ -171,7 +190,8 @@ Normal mode is where keys are commands; insert mode is where they type.
 |---|---|
 | `i a o` | Insert before / after the cursor, on a new line below (also `I` `A` `O`) |
 | `esc` | Back to normal mode; `insert_escape` in config.toml adds a two-key escape such as `jk` |
-| `v V` | Select characters / lines; then `d` `c` `y`, a run key, or `space s` |
+| `ctrl+w ctrl+u` | In insert mode: delete the word before the cursor / everything before it on the line |
+| `v V` | Select characters / lines; then `d` `c` `y`, a run key, or `space w` to save it |
 | `d c y` | Delete, change, yank, with a motion or text object: `dw`, `ci(`, `yy`, `2d3w` |
 | `p P` | Paste after / before |
 | `u .` | Undo / repeat the last change |
@@ -205,6 +225,6 @@ Text objects, after `d` `c` `y` or in visual mode: `iw` `aw` `iW` `aW`,
 
 | Key | Does |
 |---|---|
-| `?` | Keybindings (also `:help`): type to filter |
+| `space q` | Keybindings (also `:help`): type to filter |
 | `alt+backspace` | In any text box (form, filters, `:` line, password): delete the word before the cursor (also `ctrl+w`); `alt+d` the word after. A word is letters, digits and `_`, so in a URL it stops at `:` `/` `@` |
 | `:qa` | Quit |

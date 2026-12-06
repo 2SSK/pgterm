@@ -19,7 +19,7 @@ make build                      # → bin/pgterm
 ./bin/pgterm postgres://me@localhost:5432/app
 ```
 
-The first run writes `~/.config/pgterm/config.toml`, with every option explained. Press `?` inside pgterm for every key.
+The first run writes `~/.config/pgterm/config.toml`, with every option explained. Press `space q` inside pgterm for every key.
 
 ## Documentation
 
@@ -27,10 +27,7 @@ The first run writes `~/.config/pgterm/config.toml`, with every option explained
 |---|---|
 | [docs/KEYBINDINGS.md](docs/KEYBINDINGS.md) | Every key and command |
 | [docs/config.example.toml](docs/config.example.toml) | A config with every option set, including SSL, an SSH tunnel and a read-only production connection |
-| [docs/DECISIONS.md](docs/DECISIONS.md) | Why it works this way: the vim grammar and its references, connections, passwords, config, tabs, saved queries, history, row limits, export |
-| [docs/BACKEND_SCHEMA.md](docs/BACKEND_SCHEMA.md) | The files pgterm reads and writes |
-| [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) | What is built, layer by layer, and what is next |
-| [docs/PRD.md](docs/PRD.md), [docs/TRD.md](docs/TRD.md), [docs/APP_FLOW.md](docs/APP_FLOW.md), [docs/DESIGN_BRIEF.md](docs/DESIGN_BRIEF.md) | The original product and technical requirements |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Why it works this way: the vim grammar and its references, connections, passwords, config, tabs, saved queries, history, results, export, live queries, cell editing, runbooks, the files on disk |
 
 ## Develop
 

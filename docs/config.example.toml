@@ -36,7 +36,7 @@ url = "postgres://me@localhost:5432/app"
 group = "work"
 url = "postgres://app@staging-db.example.com:5432/app?sslmode=verify-full&sslrootcert=%2Fetc%2Fssl%2Fdb-ca.pem"
 
-# Production behind a bastion, read-only: :rw and space w are refused, and
+# Production behind a bastion, read-only: :rw is refused, and
 # the status bar shows READ ONLY.
 [connections.prod]
 url = "postgres://readonly@db.internal:5432/app?sslmode=require"

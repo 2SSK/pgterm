@@ -1,10 +1,9 @@
 # pgterm: design decisions
 
 Why pgterm works the way it does: each decision, the reason, and what was
-rejected. Keys are in [KEYBINDINGS.md](KEYBINDINGS.md), the files on disk in
-[BACKEND_SCHEMA.md](BACKEND_SCHEMA.md), an example config in
-[config.example.toml](config.example.toml), the build order in
-[IMPLEMENTATION_PLAN.md](IMPLEMENTATION_PLAN.md).
+rejected. Keys are in [KEYBINDINGS.md](KEYBINDINGS.md), every option in
+[config.example.toml](config.example.toml), the files pgterm writes in
+[§15](#15-files-on-disk).
 
 How decisions are made ([AGENTS.md](../AGENTS.md)): the simplest thing that
 fully works; grow in layers, each one working before the next; lean on
@@ -85,9 +84,25 @@ Left out on purpose: registers other than the unnamed one, marks, macros,
 ex ranges, search (`/`), and redo (`ctrl+r` is the run key). Each is easy to
 add when it is missed in use.
 
-`=` (and `:fmt`) formats the statement with `dimitri/sqlfmt`, and keeps the
+`space ff` (also `=` and `:fmt`) formats the statement with `dimitri/sqlfmt`, and keeps the
 result only if it is the same query (`sqltext.sameQuery` compares the token
 streams); `u` undoes it.
+
+**Insert mode** keeps vim's `ctrl+w` (delete the word before the cursor)
+and `ctrl+u` (delete to the line's start), so the tab keys `ctrl+t` and
+`ctrl+w` act only outside insert mode.
+
+**Leader keys, from the author's Neovim.** `space` is the leader, as
+`<leader>` in a Neovim config, and the defaults copy the author's: `space w`
+saves, `space q` lists the keys (the only key for it: `?` is free for
+backward search later), `space to`/`space tx` open and close a tab, and
+which-key-style groups gather the rest: `f` find (`fq` saved queries, `fh`
+history, `ff` format), `e` explore (`ee` connections), then `r` runbooks
+and `a` live queries (processes). After `space` the bottom line lists what
+can follow, as which-key does; `esc` cancels. One table
+(`tui/leader.go`) drives both the keys and that line. **Allowing writes is
+never a key**: `space w` meant "allow writes" before, and a Neovim hand
+types it to save, so writes moved to the typed `:rw` only.
 
 **Tests** type key strings (`"d2w"`, `"ci("`, `"<esc>"`) into an editor and
 check the text and the cursor, case by case.
@@ -110,7 +125,7 @@ check the text and the cursor, case by case.
 ## 4. Safety: read-only first, transactions explicit
 
 - **Every session starts read-only** (`default_transaction_read_only=on`):
-  the server itself refuses writes (25006) until `:rw` / `space w`.
+  the server itself refuses writes (25006) until `:rw`.
 - **In WRITE, the first statement opens a transaction** (pgterm sends
   `BEGIN`); the bar shows `TRANSACTION mm:ss` until `:commit` or
   `:rollback`. Nothing is ever committed behind your back.
@@ -162,7 +177,7 @@ check the text and the cursor, case by case.
 
 - **Named connections live in `config.toml`**, pgcli-style, so they can be
   read, diffed and copied; `pgterm <name>` or `pgterm <url>` opens one.
-- **Managed in pgterm too** (`space c`): a form with fields (name, host,
+- **Managed in pgterm too** (`space ee`): a form with fields (name, host,
   port, user, password, database), a read-only switch, and two folding
   sections, **SSL** and **SSH tunnel**, the shape of Beekeeper's and
   TablePlus's forms. Pasting a `postgres://` URL into host fills every field.
@@ -225,7 +240,7 @@ the closest model):
 | | What | Where | Written |
 |---|---|---|---|
 | **Tabs** | Drafts: what you are working on | `$XDG_STATE_HOME/pgterm/tabs/<connection>.json` | Automatically, a second after each edit, and on quit |
-| **Saved queries** | SQL kept on purpose, with a name | `$XDG_CONFIG_HOME/pgterm/queries/<name>.sql` | Only when you ask (`ctrl+s`, `:w`, `space s`) |
+| **Saved queries** | SQL kept on purpose, with a name | `$XDG_CONFIG_HOME/pgterm/queries/<name>.sql` | Only when you ask (`space w`, `ctrl+s`, `:w`, `:ws`) |
 | **History** | Every statement that ran | `$XDG_STATE_HOME/pgterm/history/<connection>.jsonl` | As each run ends |
 
 - **`~/.config` holds what you chose to keep** (worth putting in git);
@@ -236,9 +251,10 @@ the closest model):
   run them with `psql -f`. No database inside pgterm.
 - **The `●`** on a tab means its text is not saved as a query, or changed
   since. It does not mean "you will lose this": tabs are always kept.
-- **`ctrl+s` saves the whole tab** and links it to the file; **`space s`
-  saves only the statement under the cursor** (or the selection) and leaves
-  the tab unlinked, since the tab holds more.
+- **`space w` (or `ctrl+s`, `:w`) saves the whole tab** and links it to
+  the file; **`:ws name` saves only the statement under the cursor**, and
+  `space w` in visual mode only the selection, leaving the tab unlinked,
+  since the tab holds more.
 - **History**: the text as typed (`\dt` stays `\dt`), the database, time,
   duration, and rows, command tag or error; never the results. Password
   statements are recorded too (the user's choice).
@@ -344,7 +360,7 @@ read, so a busy or in-transaction session cannot watch the server reliably.
 
 ### How it works
 
-**Opening** (`tui/activity.go`, `openActivity`). `space p` opens the window
+**Opening** (`tui/activity.go`, `openActivity`). `space a` opens the window
 at once and, off the update loop, asks the switcher for a second session
 (`connect.Switcher.Monitor`): the current target, with the password the
 session already used. A password typed at start-up is kept in memory for
@@ -591,7 +607,7 @@ element.
   SQL in queries and history.
 - **Type to filter, always**; navigation is arrows and `ctrl+j`/`ctrl+k`, so
   `ctrl+n`, `ctrl+e`, `ctrl+x` stay free for new, edit, delete.
-- **`?` lists every key**, right-aligned in groups, with a line of detail,
+- **`space q` lists every key**, right-aligned in groups, with a line of detail,
   searchable; a test keeps it and [KEYBINDINGS.md](KEYBINDINGS.md) in step.
 - **Text boxes delete words as shells do.** bubbles' text input breaks
   words only at spaces, so `alt+backspace` in a URL or a path (no spaces)
@@ -615,7 +631,7 @@ time: stage a table, load a file, update, check, then commit or abort.
   pgterm's runbook takes the stepping of a notebook, psql's savepoints and a
   migration tool's file and log.
 - **The file is the plan** (`-- runbook:`, `-- database:`, optional
-  `-- group:`, `-- step:` …; [Backend Schema §4](BACKEND_SCHEMA.md#4-runbooks)).
+  `-- group:`, `-- step:` …; the format is below).
   It is validated whole before anything is sent: steps cannot hold
   `BEGIN`/`COMMIT`/`ROLLBACK`/`SAVEPOINT`/`RELEASE`, statements that cannot
   run in a transaction, or psql meta-commands; a `-- load:` file must exist.
@@ -635,10 +651,10 @@ time: stage a table, load a file, update, check, then commit or abort.
   `COMMIT` is sent. A `COMMIT` the server answers with `ROLLBACK` is
   reported as nothing saved, never as committed; a connection lost during
   `COMMIT` is logged `unknown`.
-- **Steps come only from the file** (D2), so the log plus the file's hash
-  is the record of what ran. **No `-- expect:` checks yet** (D3): a check
+- **Steps come only from the file**, so the log plus the file's hash
+  is the record of what ran. **No `-- expect:` checks yet**: a check
   step's result is shown, and you read it before `C`. **`-- load:` is in**
-  (D4), using the same streaming `CopyFrom` as `\copy … from`.
+  using the same streaming `CopyFrom` as `\copy … from`.
 - **Nothing else runs meanwhile.** The transaction belongs to the session,
   so while a runbook is open only its keys work: no typing, no `:` line, no
   tab switching. Results can still be read (`ctrl+j`).
@@ -649,7 +665,79 @@ time: stage a table, load a file, update, check, then commit or abort.
   undoing a `CREATE TABLE`, commit, a `COMMIT` answered with `ROLLBACK`,
   a file changed mid-run, and a log holding no SQL or values.
 
-## 15. Not yet, or not at all
+### The runbook file
+
+```sql
+-- runbook: Backfill product codes
+-- database: app
+-- group: production
+
+-- step: create stage table
+create temp table stage (sku text primary key, code text) on commit drop;
+
+-- step: load codes.csv
+-- load: codes.csv -> stage (csv, header)
+
+-- step: apply update
+update products p set code = s.code
+  from stage s
+ where p.sku = s.sku and p.code is distinct from s.code;
+
+-- step: check no nulls left
+select sku from products where code is null;
+```
+
+| Marker | Rule |
+|---|---|
+| `-- runbook: <name>` | Required, once, before the first step; the name in the list |
+| `-- database: <name>` | Required, once, before the first step; must equal `current_database()` |
+| `-- group: <name>` | Optional, once, before the first step; the connection's `group` must equal it |
+| `-- step: <name>` | Starts a step that runs to the next step or the end of the file; names unique |
+| `-- load: <file> -> <table> (options)` | Streams the file into the table with `COPY … FROM STDIN`; the path is relative to the runbook; options are COPY's (`csv`, `header`, `delimiter ';'`); a step holds either SQL or one load |
+
+- Markers are full-line comments at column 0; anything else in a step is
+  SQL, one or more statements. Before the first step only markers and
+  comments are allowed.
+- Temp tables should be `on commit drop`, or a second run in the same
+  session fails with "already exists".
+
+### The runbook log
+
+One JSON Lines file per run; the commit intent is on disk before `COMMIT`
+is sent.
+
+```json
+{"v":1,"at":"2026-12-06T11:14:14Z","event":"start","runbook":"Fix customer countries","file":"…/fix-countries.sql","sha256":"7f40…","connection":"local","database":"testdb","user":"ssk"}
+{"v":1,"at":"2026-12-06T11:14:19Z","event":"step","n":1,"name":"stage the fixes","tag":"CREATE TABLE","ms":7}
+{"v":1,"at":"2026-12-06T11:14:20Z","event":"step_error","n":2,"name":"load fixes.csv","ms":1,"sqlstate":"23505"}
+{"v":1,"at":"2026-12-06T11:14:34Z","event":"undo","n":4,"name":"check"}
+{"v":1,"at":"2026-12-06T11:15:40Z","event":"commit_intent","open_ms":86000}
+{"v":1,"at":"2026-12-06T11:15:40Z","event":"end","result":"committed"}
+```
+
+`result` is `committed`, `rolled_back` (aborted, a refused commit, or the
+session ended) or `unknown` (the connection was lost during `COMMIT`); no
+`end` line also means unknown.
+
+## 15. Files on disk
+
+`<config>` is `$XDG_CONFIG_HOME/pgterm`, else `~/.config/pgterm`; `<state>`
+is `$XDG_STATE_HOME/pgterm`, else `~/.local/state/pgterm`. Folders pgterm
+creates are `0700`, files `0600`: history, exports and logs can hold
+sensitive data.
+
+| Path | Holds |
+|---|---|
+| `<config>/config.toml` | Settings and connections; never passwords |
+| `<config>/queries/*.sql` | Saved queries: plain SQL, usable by psql; the file name is the query's name |
+| `<config>/runbooks/*.sql` | Runbooks |
+| `<state>/tabs/<connection>.json` | Each connection's open tabs |
+| `<state>/history/<connection>.jsonl` | Every statement run, newest `history_size` kept; never results |
+| `<state>/runbooks/<file>-<time>.log` | One log per runbook run |
+| The system keyring (service `pgterm`) | Saved passwords, one per connection |
+| Exports (`:export`, `\copy … to`) | Where you name them; written to a temporary file and renamed; never replace a file unless `:export!` |
+
+## 16. Not yet, or not at all
 
 - **Not yet:** `-- expect:` checks in runbooks; then hardening and release.
 - **Not at all:** embedding vim or psql, a schema designer, charts, plugins,
