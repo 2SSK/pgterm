@@ -126,8 +126,9 @@ func TestGrid(t *testing.T) {
 		if w := st.colWidths(res)[0]; w != maxColWidth {
 			t.Errorf("width = %d, want %d", w, maxColWidth)
 		}
-		if got, _ := st.cellText(res.Rows[0][0]); !strings.HasSuffix(got, "…") {
-			t.Errorf("long cell not cut: %q", got)
+		drawn := ansi.Strip(st.grid(gridView{res: res, widths: st.colWidths(res), width: 80, height: 5}))
+		if !strings.Contains(drawn, strings.Repeat("x", maxColWidth-1)+"…") || strings.Contains(drawn, strings.Repeat("x", maxColWidth+1)) {
+			t.Errorf("a long cell is cut at its column's width:\n%s", drawn)
 		}
 	})
 

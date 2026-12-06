@@ -33,6 +33,9 @@ type gridView struct {
 	cur     gridCursor
 	focused bool
 	elapsed time.Duration
+	// status replaces the footer's count and time, as the activity window
+	// does; its keys are then in the window's border.
+	status string
 }
 
 // numeric types are right-aligned, as in a spreadsheet.
@@ -45,15 +48,15 @@ func isNumeric(res db.Result, col int) bool {
 	return col < len(res.Types) && numeric[res.Types[col]]
 }
 
-// cellText is a value as one line, cut to the column cap. NULL is reported
-// separately so it can be drawn as a dim word: an empty string stays blank
-// and the text "NULL" stays plain, so the three never look alike.
+// cellText is a value as one line; the column's width cuts it. NULL is
+// reported separately so it can be drawn as a dim word: an empty string
+// stays blank and the text "NULL" stays plain, so the three never look
+// alike.
 func (st styles) cellText(v []byte) (text string, null bool) {
 	if v == nil {
 		return st.nullText, true
 	}
-	s := strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵", "\t", " ").Replace(string(v))
-	return ansi.Truncate(s, maxColWidth, "…"), false
+	return strings.NewReplacer("\r\n", "↵", "\n", "↵", "\r", "↵", "\t", " ").Replace(string(v)), false
 }
 
 // headerText is a column's name and type, as drawn in the header.
@@ -263,6 +266,9 @@ func (st styles) grid(v gridView) string {
 // footer is the bar under the sheet: count and time on the left, the keys
 // (when the sheet has focus) on the right.
 func (st styles) footer(res db.Result, c gridCursor, v gridView) string {
+	if v.status != "" {
+		return st.dim.Render(ansi.Truncate(v.status, v.width, "…"))
+	}
 	rows := len(res.Rows)
 	left := fmt.Sprintf(" %d rows · %s", rows, v.elapsed.Round(time.Millisecond))
 	if rows == 1 {

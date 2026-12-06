@@ -20,9 +20,10 @@ type picker struct {
 	page       int
 	filter     textinput.Model
 	items      []pickItem
-	sel        int  // index into matches()
-	alignRight bool // labels right-aligned in their column (keys)
-	details    bool // reserve two lines under the list for the selected item's detail
+	sel        int    // index into matches()
+	alignRight bool   // labels right-aligned in their column (keys)
+	details    bool   // reserve two lines under the list for the selected item's detail
+	empty      string // shown when there are no items at all; "" says nothing matches
 	hint       string
 }
 
@@ -226,7 +227,10 @@ func (st styles) pickerView(p picker, width, height int) string {
 		}
 		body = append(body, line)
 	}
-	if len(matches) == 0 {
+	switch {
+	case len(p.items) == 0 && p.empty != "":
+		body = append(body, st.dim.Render(p.empty))
+	case len(matches) == 0:
 		body = append(body, st.dim.Render("nothing matches"))
 	}
 	if p.details {
@@ -237,7 +241,10 @@ func (st styles) pickerView(p picker, width, height int) string {
 		if it, ok := p.selected(); ok {
 			detail = it.detail
 		}
-		lines := strings.Split(ansi.Wordwrap(detail, inner, ""), "\n")
+		var lines []string
+		for _, part := range strings.Split(detail, "\n") {
+			lines = append(lines, strings.Split(ansi.Wordwrap(part, inner, ""), "\n")...)
+		}
 		for len(lines) < 2 {
 			lines = append(lines, "")
 		}

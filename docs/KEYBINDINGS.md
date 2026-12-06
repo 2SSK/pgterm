@@ -39,6 +39,7 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 | `:commit` | Commit. In `WRITE`, the first statement opens a transaction; the bar shows `TRANSACTION mm:ss` |
 | `:rollback` | Roll back; the only way out of `FAILED TRANSACTION` |
 | `space c` | Connections window (also `:conn`, or `\c` alone) |
+| `space p` | Live queries (also `:activity`): a live sheet of the server's processes |
 | `\c name` | Switch database on the same server; your tabs stay |
 | `ctrl+r` | In the connection form and the password window: show or hide the password |
 
@@ -65,6 +66,24 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 | `esc` | Back to the list |
 
 Paste a `postgres://` URL into **host** to fill every field; its password goes to the keyring.
+
+### Live queries window
+
+A sheet of the server's processes, like the results: `pid`, `type` (backend type: client backend, autovacuum worker, checkpointer, …), `state`, `duration`, `transaction`, `query`, `wait`, `user`, `database`, `application`, `client`, `connected`. Read from a second connection, so it works while your own query runs or a transaction is open. **It refreshes itself every 2 seconds** while open; the footer says `live`. The oldest transaction comes first; this pgterm is marked `●`.
+
+| Key | Does |
+|---|---|
+| `hjkl` / arrows, `0` `$`, `g` `G` | Move; wide rows scroll sideways |
+| `⏎` | View the cell in full (`j` `k` scroll, `y` copy, `esc` back) |
+| `t` | Copy the process's query into a new tab, e.g. to `EXPLAIN` it |
+| `y` | Copy the cell |
+| `c` | Cancel its query (`pg_cancel_backend`); the session stays. Asks y/n |
+| `K` | End the session (`pg_terminate_backend`): its transaction rolls back. Asks y/n |
+| `/` | Filter rows by any text (`⏎` keeps it, `esc` clears it) |
+| `tab` | Running and in-transaction sessions ⇄ every process, idle ones and the server's own too |
+| `esc` `q` | Close (the second connection closes too) |
+
+Signalling another role's session needs superuser or `pg_signal_backend`; the server's refusal is shown as it is. `c` and `K` are pg_activity's keys.
 
 ### Password window
 
@@ -142,7 +161,7 @@ Text objects, after `d` `c` `y` or in visual mode: `iw` `aw` `iW` `aW`,
 | `:export file` `:export!` | Export the result shown |
 | `:fmt` | Format the statement |
 | `:tabnew` `:tabname` `:tabc` `:tabn` `:tabp` `:tabo` | Tabs |
-| `:conn` `:queries` `:history` `:help` | Windows |
+| `:conn` `:queries` `:history` `:activity` `:help` | Windows |
 
 ## Everywhere
 

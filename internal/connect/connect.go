@@ -229,6 +229,12 @@ func (s *Switcher) Database(ctx context.Context, dbname, password string) (*db.D
 	return conn, t, nil
 }
 
+// Monitor opens another session on the current target, for watching the
+// server while the main session is busy or inside a transaction.
+func (s *Switcher) Monitor(ctx context.Context) (*db.DB, error) {
+	return Open(ctx, s.Current(), noPrompt)
+}
+
 // Connection opens a named connection from config.toml, with password when
 // it is not empty.
 func (s *Switcher) Connection(ctx context.Context, name, password string) (*db.DB, Target, error) {

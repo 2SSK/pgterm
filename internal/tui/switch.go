@@ -19,6 +19,9 @@ import (
 type Switcher interface {
 	Database(ctx context.Context, dbname, password string) (Session, error)
 	Connection(ctx context.Context, name, password string) (Session, error)
+	// Monitor opens a second session on the current database, for the
+	// activity window.
+	Monitor(ctx context.Context) (Monitor, error)
 }
 
 // ErrPasswordRejected is a password the server refused, or none where it

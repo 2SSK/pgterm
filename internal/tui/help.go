@@ -24,6 +24,7 @@ var bindings = []binding{
 	{"Session", ":rollback", "Roll back the transaction", "The only way out of a FAILED TRANSACTION."},
 	{"Session", "space c", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
 	{"Session", "ctrl+r", "Show / hide the password", "In the connection form and the password window. Passwords are saved to the system keyring, never to config.toml."},
+	{"Session", "space p", "Live queries", "Also :activity. A live sheet of the server's processes (pid, type, state, duration, query, …) from a second connection, refreshing itself every 2 s; this pgterm is marked ●. hjkl move, ⏎ views a cell, t copies the query into a tab, c cancels a query, K ends a session (both ask y/n), / filters, tab shows every process."},
 	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
 
 	{"Queries", "space q", "Saved queries", "Also :queries. ⏎ opens one in a tab (or goes to its tab); ctrl+x deletes the file. They are .sql files in ~/.config/pgterm/queries, shared by every connection."},

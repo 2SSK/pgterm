@@ -31,6 +31,7 @@ type database interface {
 	Query(ctx context.Context, sql string, limit int) (db.Result, error)
 	Batch(ctx context.Context, sql string, limit int) (db.Result, error)
 	CopyTo(ctx context.Context, sql string, w io.Writer) (string, error)
+	PID() int // the server process, to mark this session in the activity window
 	Cancel(ctx context.Context) error
 	SetWrite(ctx context.Context, write bool) error
 	Begin(ctx context.Context) error
@@ -150,6 +151,7 @@ type Model struct {
 	help      picker          // the ? window
 	qwin      listWindow      // saved queries
 	hwin      listWindow      // history
+	act       activityWindow  // live queries
 	hist      recorder        // nil: history is off
 	hentries  []history.Entry // what the history window lists
 	runSQL    string          // the text of the run in progress, for history
@@ -225,7 +227,7 @@ func New(d database, o Options) Model {
 		db: d, label: o.Label, st: newStyles(o.Theme, o.NullString), cmdline: ti,
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
-		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), rowLimit: o.RowLimit, hwin: newHistoryWindow(), hist: o.History,
+		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), rowLimit: o.RowLimit, hwin: newHistoryWindow(), act: newActivityWindow(), hist: o.History,
 		connStore: o.ConnStore,
 	}
 	m.restore(o.Workspace)
@@ -350,6 +352,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 			cmd = m.qwin.pick.paste(msg)
 		case m.hwin.open:
 			cmd = m.hwin.pick.paste(msg)
+		case m.act.open && m.act.filtering:
+			m.act.filter, cmd = m.act.filter.Update(msg)
+			m.activityRows()
 		case m.cmdActive:
 			m.cmdline, cmd = m.cmdline.Update(msg)
 		case m.focus == paneEditor:
@@ -403,6 +408,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 
 	case exportedMsg:
 		m.exported(msg)
+
+	case monitorOpenedMsg, activityMsg, activityTickMsg, signalledMsg:
+		cmd = m.activityUpdate(msg)
 
 	case dbListMsg:
 		m.running = false
@@ -481,6 +489,9 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.hwin.open {
 		return m.historyKey(k)
 	}
+	if m.act.open {
+		return m.activityKey(k)
+	}
 	if m.leader {
 		m.leader = false
 		switch k.String() {
@@ -492,6 +503,8 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 			return m.openQueries()
 		case "h":
 			return m.openHistory()
+		case "p":
+			return m.openActivity()
 		case "s":
 			return m.startSaveStatement()
 		}
@@ -758,6 +771,8 @@ func (m *Model) execute(line string) tea.Cmd {
 		return m.openQueries()
 	case "history":
 		return m.openHistory()
+	case "activity":
+		return m.openActivity()
 	case "tabn", "tabnext":
 		m.cur = (m.cur + 1) % len(m.tabs)
 	case "tabp", "tabprevious", "tabN", "tabNext":
@@ -1335,6 +1350,12 @@ func (m Model) View() tea.View {
 	if m.hwin.open {
 		overlay(m.listBox(m.hwin, ""), -1, 0)
 	}
+	if m.act.open {
+		overlay(m.activityBox())
+		if m.act.cellOpen {
+			overlay(m.st.cellBox(m.act.res, m.act.cur, m.width, m.height, m.act.cellTop), -1, 0)
+		}
+	}
 	if m.ask != nil {
 		overlay(m.askBox())
 	}
@@ -1357,7 +1378,7 @@ func (m Model) View() tea.View {
 	v.BackgroundColor = m.st.theme.Bg
 	v.ForegroundColor = m.st.theme.Fg
 	switch {
-	case m.win.open || m.helpOpen || m.ask != nil:
+	case m.win.open || m.helpOpen || m.ask != nil || m.act.open:
 		v.Cursor = winCursor
 	case m.cmdActive:
 		if c := m.cmdline.Cursor(); c != nil {

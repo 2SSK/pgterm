@@ -82,7 +82,16 @@ func run(args []string) error {
 		}
 	}
 
-	conn, err := connect.Open(context.Background(), target, promptPassword)
+	// A password typed now is kept, in memory only, for the session's other
+	// connections: \c to another database and the activity window.
+	prompt := func(label string) (string, error) {
+		p, err := promptPassword(label)
+		if err == nil {
+			target.Password = p
+		}
+		return p, err
+	}
+	conn, err := connect.Open(context.Background(), target, prompt)
 	if err != nil {
 		return fmt.Errorf("connect: %w", err)
 	}
@@ -204,6 +213,16 @@ func (s switcher) Database(ctx context.Context, name, password string) (tui.Sess
 		return tui.Session{}, asked(err)
 	}
 	return tui.Session{DB: conn, Name: t.Name, Label: label(t, conn)}, nil
+}
+
+// Monitor opens a second session on the current database, for the
+// activity window.
+func (s switcher) Monitor(ctx context.Context) (tui.Monitor, error) {
+	conn, err := s.sw.Monitor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return conn, nil
 }
 
 func (s switcher) Connection(ctx context.Context, name, password string) (tui.Session, error) {

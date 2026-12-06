@@ -72,6 +72,8 @@ func (f *fakeDB) CopyTo(_ context.Context, sql string, w io.Writer) (string, err
 	return "COPY 3", err
 }
 
+func (f *fakeDB) PID() int { return 4242 }
+
 func (f *fakeDB) Cancel(context.Context) error { f.log = append(f.log, "Cancel"); return nil }
 
 func (f *fakeDB) SetWrite(_ context.Context, write bool) error {
@@ -1372,7 +1374,26 @@ type fakeSwitcher struct {
 	next     *fakeDB
 	password string // the server wants this one; "" wants none
 	typed    []string
+	monitor  *fakeMonitor
 }
+
+// fakeMonitor serves a fixed pg_stat_activity and records signals.
+type fakeMonitor struct {
+	list    []db.Backend
+	signals []string
+	closed  bool
+}
+
+func (f *fakeMonitor) Activity(context.Context) ([]db.Backend, error) { return f.list, nil }
+func (f *fakeMonitor) CancelBackend(_ context.Context, pid int) (bool, error) {
+	f.signals = append(f.signals, fmt.Sprintf("cancel %d", pid))
+	return true, nil
+}
+func (f *fakeMonitor) TerminateBackend(_ context.Context, pid int) (bool, error) {
+	f.signals = append(f.signals, fmt.Sprintf("terminate %d", pid))
+	return true, nil
+}
+func (f *fakeMonitor) Close(context.Context) error { f.closed = true; return nil }
 
 func (s *fakeSwitcher) check(password string) error {
 	s.typed = append(s.typed, password)
@@ -1380,6 +1401,13 @@ func (s *fakeSwitcher) check(password string) error {
 		return fmt.Errorf("%w: 28P01", ErrPasswordRejected)
 	}
 	return s.err
+}
+
+func (s *fakeSwitcher) Monitor(context.Context) (Monitor, error) {
+	if s.monitor == nil {
+		return nil, errors.New("no second session")
+	}
+	return s.monitor, nil
 }
 
 func (s *fakeSwitcher) Database(_ context.Context, name, password string) (Session, error) {
@@ -1908,7 +1936,7 @@ func TestHelpWindow(t *testing.T) {
 			all.WriteString(b.keys + " " + b.more + " ")
 		}
 		for _, key := range []string{"ctrl+enter", "ctrl+c", ":fmt", `\dt`, `\x`, "space w", ":rw", ":ro", ":commit", ":rollback",
-			`\c`, "space c", "space q", "space h", "space s", ":ws", ":all", ":export", `\copy`, "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
+			`\c`, "space c", "space q", "space h", "space s", "space p", ":ws", ":all", ":export", `\copy`, "ctrl+t", "ctrl+w", "alt+h", "alt+1", "ctrl+s", ":w!", "ctrl+j", "gg", "⏎", "jk", "d c y", "v V", ":qa!"} {
 			if !strings.Contains(all.String(), key) {
 				t.Errorf("%q is not in the ? window", key)
 			}
@@ -2370,4 +2398,147 @@ func TestCopyOut(t *testing.T) {
 	if m.tab().err == nil || !strings.Contains(m.tab().err.Error(), "never replaces a file") {
 		t.Errorf("an existing file is refused: %v", m.tab().err)
 	}
+}
+
+// runAll runs cmd and feeds back every message, batches included, except
+// ticks, until nothing is left.
+func runAll(t *testing.T, m Model, cmd tea.Cmd) Model {
+	t.Helper()
+	queue := []tea.Cmd{cmd}
+	for steps := 0; len(queue) > 0 && steps < 50; steps++ {
+		c := queue[0]
+		queue = queue[1:]
+		if c == nil {
+			continue
+		}
+		msg := c()
+		switch msg := msg.(type) {
+		case tea.BatchMsg:
+			queue = append(queue, msg...)
+			continue
+		case nil, activityTickMsg, tickMsg:
+			continue
+		}
+		var next tea.Cmd
+		m, next = update(t, m, msg)
+		if _, tick := msg.(activityMsg); tick {
+			continue // its next command is the 2 s tick
+		}
+		queue = append(queue, next)
+	}
+	return m
+}
+
+func TestActivityWindow(t *testing.T) {
+	mon := &fakeMonitor{list: []db.Backend{
+		{PID: 101, Type: "client backend", User: "app", Database: "shop", Application: "api", Client: "10.0.0.7", State: "idle in transaction",
+			Query: "update orders set status = 'paid' where id = 7", QueryAge: 200 * time.Second, XactAge: 200 * time.Second, Age: time.Hour},
+		{PID: 4242, Type: "client backend", User: "me", Database: "shop", Application: "pgterm", State: "active", Query: "select pg_sleep(60)",
+			QueryAge: 12 * time.Second, XactAge: 12 * time.Second, Age: time.Minute},
+		{PID: 303, Type: "client backend", User: "app", Database: "shop", Application: "api", State: "idle", Query: "select 1", QueryAge: 3 * time.Second, Age: time.Hour},
+		{PID: 55, Type: "checkpointer", Age: 48 * time.Hour},
+	}}
+	m, _ := switchModel(t, &fakeSwitcher{monitor: mon})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 40})
+	m, cmd := update(t, m, char(' '), char('p'))
+	if !m.act.open {
+		t.Fatal("space p opens live queries")
+	}
+	m = runAll(t, m, cmd)
+	box := func(m Model) string { b, _, _ := m.activityBox(); return ansi.Strip(b) }
+	b := box(m)
+	for _, want := range []string{"Active ─ All processes", "pid", "type", "duration", "transaction", "query",
+		"client backend", "idle in transaction", "update orders set status = 'paid' where id = 7", "3m20s",
+		"4242 ●", "2 processes · live, every 2s · ● this pgterm · row 1 of 2", "c cancel query · K end session"} {
+		if !strings.Contains(b, want) {
+			t.Errorf("window lacks %q:\n%s", want, b)
+		}
+	}
+	if strings.Contains(b, "checkpointer") || strings.Contains(b, "select 1 ") {
+		t.Errorf("idle sessions and server processes are on the All page:\n%s", b)
+	}
+
+	t.Run("tab shows every process", func(t *testing.T) {
+		m, _ := update(t, m, tea.KeyPressMsg{Code: tea.KeyTab})
+		if b := box(m); !strings.Contains(b, "checkpointer") || !strings.Contains(b, "4 processes") || !strings.Contains(b, "tab active") {
+			t.Errorf("all:\n%s", b)
+		}
+	})
+	t.Run("/ filters", func(t *testing.T) {
+		m, _ := update(t, m, char('/'))
+		m = typeKeys(t, m, "sleep")
+		if b := box(m); !strings.Contains(b, "/ sleep") || !strings.Contains(b, "1 processes") || strings.Contains(b, "update orders") {
+			t.Errorf("filter:\n%s", b)
+		}
+		m, _ = update(t, m, enter, char('j'))
+		if !strings.Contains(box(m), "1 processes") || m.act.filtering {
+			t.Error("enter keeps the filter, keys move again")
+		}
+	})
+	t.Run("this pgterm cannot be signalled from here", func(t *testing.T) {
+		m, _ := update(t, m, char('j'), char('c'))
+		if m.act.confirm != nil || !strings.Contains(m.act.err, "ctrl+c cancels") {
+			t.Errorf("err = %q", m.act.err)
+		}
+	})
+	t.Run("enter opens the cell; t copies the query into a tab", func(t *testing.T) {
+		m, _ := update(t, m, char('$'), enter)
+		if !m.act.cellOpen {
+			t.Fatal("enter opens the cell")
+		}
+		m, _ = update(t, m, esc, char('t'))
+		if m.act.open || len(m.tabs) != 2 || m.tab().ed.Value() != "update orders set status = 'paid' where id = 7" {
+			t.Errorf("open=%v tabs=%d value=%q", m.act.open, len(m.tabs), m.tab().ed.Value())
+		}
+	})
+
+	m, _ = update(t, m, char('c'))
+	if b := box(m); !strings.Contains(b, "Cancel the query of pid 101? y cancels") {
+		t.Fatalf("c asks:\n%s", b)
+	}
+	m, _ = update(t, m, char('n'))
+	if len(mon.signals) != 0 {
+		t.Fatal("any other key keeps it")
+	}
+	m, _ = update(t, m, char('c'))
+	m, cmd = update(t, m, char('y'))
+	m = runAll(t, m, cmd)
+	if strings.Join(mon.signals, ",") != "cancel 101" || !strings.Contains(m.message, "Asked pid 101 to cancel") {
+		t.Errorf("signals=%v message=%q", mon.signals, m.message)
+	}
+	m, _ = update(t, m, char('K'))
+	if b := box(m); !strings.Contains(b, "End session 101? Its transaction rolls back") {
+		t.Fatalf("K asks:\n%s", b)
+	}
+	m, cmd = update(t, m, char('y'))
+	m = runAll(t, m, cmd)
+	if mon.signals[1] != "terminate 101" || !strings.Contains(m.message, "Ended session 101") {
+		t.Errorf("signals=%v message=%q", mon.signals, m.message)
+	}
+
+	m, cmd = update(t, m, esc)
+	_ = runAll(t, m, cmd)
+	if m.act.open || !mon.closed {
+		t.Error("esc closes the window and its session")
+	}
+	if _, cmd := update(t, m, activityTickMsg{gen: m.act.gen - 1}); cmd != nil {
+		t.Error("a tick from an earlier opening does nothing")
+	}
+
+	t.Run("nothing running says so", func(t *testing.T) {
+		m, _ := switchModel(t, &fakeSwitcher{monitor: &fakeMonitor{}})
+		m, cmd := ex(t, m, "activity")
+		m = runAll(t, m, cmd)
+		if b := box(m); !strings.Contains(b, "No other session is running a query") {
+			t.Errorf("box:\n%s", b)
+		}
+	})
+	t.Run("no second session", func(t *testing.T) {
+		m, _ := switchModel(t, &fakeSwitcher{})
+		m, cmd := ex(t, m, "activity")
+		m = runAll(t, m, cmd)
+		if !strings.Contains(box(m), "No second session") {
+			t.Errorf("box:\n%s", box(m))
+		}
+	})
 }
