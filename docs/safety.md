@@ -19,3 +19,24 @@ Every session starts read-only; writes run in transactions you end yourself.
   protection is a database role without write grants.
 - **`ctrl+c` cancels** with PostgreSQL's cancel request on a separate
   connection (through the SSH tunnel too); the session stays usable.
+
+## When the connection is lost
+
+A network drop, a restarted server or an idle timeout can end the session
+at any moment, often mid-transaction.
+
+- **What it means:** when a session ends, PostgreSQL rolls its transaction
+  back. Nothing of an open transaction was saved, and pgterm says so.
+- **The bar says `CONNECTION LOST`** instead of a stale `TRANSACTION`: the
+  session reports lost as soon as the driver has closed the connection,
+  never the last state the server sent.
+- **Nothing is sent on it:** `:commit`, `:rollback`, running a statement
+  and `space m` are refused with the same message, so no command can
+  pretend to have done something. Reconnect with `space ee` and `⏎` on the
+  connection, or `\c database`; `:qa` quits without the "transaction
+  open" refusal, as there is none left to protect.
+- **A runbook** whose connection drops before `C` is ended as rolled back,
+  with certainty: its `COMMIT` was never sent.
+- **Tested** through a TCP proxy the test cuts mid-transaction, on
+  PostgreSQL 15 to 19, with the race detector: that test found pgterm
+  writing to a connection pgconn was already closing, now refused up front.

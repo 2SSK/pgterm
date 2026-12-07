@@ -10,7 +10,8 @@ bin/pgterm postgres://me@localhost:5432/app
 ```
 
 The first run writes `~/.config/pgterm/config.toml` with every option
-explained (`pgterm --example-config` prints a full one). Inside, `?` lists
+explained (`pgterm --example-config` prints a full one;
+`pgterm --version` says which build you run). Inside, `?` lists
 every key. Every session starts read-only: `space m` or `:rw` allows writes.
 
 [Documentation](docs/README.md) · [Keybindings](docs/keybindings.md)

@@ -32,8 +32,10 @@ time: stage a table, load a file, update, check, then commit or abort.
   step's command tag and how long the transaction has been open, and needs
   the word `commit`. The commit intent is written to disk (fsync) before
   `COMMIT` is sent. A `COMMIT` the server answers with `ROLLBACK` is
-  reported as nothing saved, never as committed; a connection lost during
-  `COMMIT` is logged `unknown`.
+  reported as nothing saved, never as committed. A connection lost before
+  `C` is certain: `COMMIT` was never sent, the server rolled back, and it
+  is logged `rolled_back`; only one lost while `COMMIT` is in flight is
+  `unknown`, since it may or may not have landed.
 - **Steps come only from the file**, so the log plus the file's hash
   is the record of what ran. **No `-- expect:` checks yet**: a check
   step's result is shown, and you read it before `C`. **`-- load:` is in**
@@ -109,5 +111,5 @@ is sent.
 ```
 
 `result` is `committed`, `rolled_back` (aborted, a refused commit, or the
-session ended) or `unknown` (the connection was lost during `COMMIT`); no
-`end` line also means unknown.
+connection lost before `COMMIT` was sent) or `unknown` (lost while `COMMIT`
+was in flight); no `end` line also means unknown.
