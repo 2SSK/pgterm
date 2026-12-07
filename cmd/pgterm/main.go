@@ -31,8 +31,11 @@ import (
 	"github.com/2SSK/pgterm/templates"
 )
 
+// version is set at build time: make build stamps the git tag or commit.
+var version = "dev"
+
 const usage = `usage: pgterm [name | url]
-       pgterm --default-config | --example-config
+       pgterm --default-config | --example-config | --version
 
   name              a [connections.<name>] table in the config file
   url               postgres://user@host:port/db, or key=value settings
@@ -40,6 +43,7 @@ const usage = `usage: pgterm [name | url]
                     at its default, explained
   --example-config  print a filled-in config: SSL, an SSH tunnel, a
                     read-only production connection
+  --version         print the version
 
 The config file is %s
 `
@@ -63,6 +67,9 @@ func run(args []string) error {
 		return errors.New("too many arguments")
 	case len(args) == 1 && (args[0] == "-h" || args[0] == "--help"):
 		fmt.Printf(usage, path)
+		return nil
+	case len(args) == 1 && (args[0] == "--version" || args[0] == "-v"):
+		fmt.Println("pgterm", version)
 		return nil
 	case len(args) == 1 && args[0] == "--default-config":
 		_, err := os.Stdout.Write(templates.Config)
