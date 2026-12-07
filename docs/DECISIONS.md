@@ -95,7 +95,9 @@ and `ctrl+u` (delete to the line's start), so the tab keys `ctrl+t` and
 **Leader keys, from the author's Neovim.** `space` is the leader, as
 `<leader>` in a Neovim config, and the defaults copy the author's: `space w`
 saves, `space q` closes the tab (as `<leader>q` quits a window there),
-`space to`/`space tx` open and close a tab, `?` lists the keys, and
+`space to`/`space tx` open and close a tab, `H`/`L` switch tabs (shift+h/l
+there; vim's screen-top/bottom motions are not in pgterm), `?` lists the
+keys, and
 which-key-style groups gather the rest: `f` find (`fq` saved queries, `fh`
 history, `ff` format), `e` explore (`ee` connections), then `r` runbooks
 and `a` live queries (processes). After `space` the bottom line lists what
@@ -664,6 +666,16 @@ time: stage a table, load a file, update, check, then commit or abort.
 - Tested live: a failed step rolled back alone, undo of a load, abort
   undoing a `CREATE TABLE`, commit, a `COMMIT` answered with `ROLLBACK`,
   a file changed mid-run, and a log holding no SQL or values.
+
+- **Written in pgterm too.** A runbook opens in a tab linked to its file,
+  as a saved query does (`ctrl+e` in the list); `space w`, `:w` and
+  `ctrl+s` write the file back and then check it with the same parser a
+  start uses, so the message says "3 steps, ready to run" or the line that
+  would stop it. A broken file still saves: half-written is normal. A new
+  one (`ctrl+n`, `:runbook name`) starts from a template that names the
+  current database and never replaces a file. A runbook whose tab has
+  unsaved changes does not start: the log's hash must name what is on
+  disk. The link is kept with the tabs.
 
 ### The runbook file
 

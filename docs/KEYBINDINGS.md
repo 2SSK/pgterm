@@ -108,9 +108,16 @@ Signalling another role's session needs superuser or `pg_signal_backend`; the se
 
 ### Runbook
 
-`space r` lists the `.sql` files in `~/.config/pgterm/runbooks`. `⏎` starts
-one (refused in READ, during a transaction, or on the wrong database or
-group). The steps replace the editor; each step's result shows below.
+`space r` lists the `.sql` files in `~/.config/pgterm/runbooks`.
+
+| Key | Does |
+|---|---|
+| `⏎` | Start it (refused in READ, during a transaction, on the wrong database or group, or while its tab has unsaved changes) |
+| `ctrl+e` | Edit it in a tab. `space w` (or `:w`, `ctrl+s`) saves the file and checks it: the message says how many steps it has, or why it would not run, with the line |
+| `ctrl+n` | New: asks a name (also `:runbook name`), creates the file from a template naming the current database, opens it |
+| `ctrl+x` | Delete the file (asks y/n) |
+
+While one runs, the steps replace the editor; each step's result shows below.
 
 | Key | Does |
 |---|---|
@@ -142,7 +149,7 @@ Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the passwor
 |---|---|
 | `space to` | New tab (also `ctrl+t`, `:tabnew [name]`) |
 | `space q` | Close the tab (also `space tx`, `ctrl+w`, `:q`, which quits on the last tab). A tab with `●` asks first; `:q!` does not. In insert mode `ctrl+t` and `ctrl+w` are vim's, not tab keys |
-| `alt+h / alt+l` | Previous / next tab (also `alt+←` `alt+→`, `gT` `gt`) |
+| `H / L` | Previous / next tab, in normal mode and in the results (also `alt+h` `alt+l` in any mode, `alt+←` `alt+→`, `gT` `gt`) |
 | `alt+1 … alt+9` | Go to tab n (also `{n}gt`) |
 | `:tabname` | Rename the tab |
 
