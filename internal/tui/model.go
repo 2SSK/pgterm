@@ -1425,7 +1425,7 @@ func (m Model) View() tea.View {
 	case m.cmdActive:
 		parts = append(parts, m.cmdline.View())
 	case m.leader != "":
-		parts = append(parts, ansi.Truncate(m.whichKey(), m.width, "…"))
+		parts = append(parts, m.st.dim.Render(strings.TrimSpace("space "+strings.TrimPrefix(m.leader, " "))+" …  esc cancels"))
 	case m.message != "":
 		parts = append(parts, ansi.Truncate(m.message, m.width, "…"))
 	case m.focus == paneOutput && len(t.result.Columns) > 0 && len(t.result.Rows) > 0:
@@ -1480,6 +1480,13 @@ func (m Model) View() tea.View {
 		p := m.help
 		p.hint = m.st.dim.Render(p.hint)
 		overlay(m.st.pickerView(p, m.width, m.height), -1, 0)
+	}
+	if m.leader != "" {
+		box := m.whichKeyBox()
+		content = lipgloss.NewCompositor(
+			lipgloss.NewLayer(content),
+			lipgloss.NewLayer(box).X(0).Y(max(m.height-1-lipgloss.Height(box), 0)).Z(1),
+		).Render()
 	}
 	if m.comp != nil && !m.full {
 		box, x, y := m.completionBox()

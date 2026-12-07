@@ -19,7 +19,7 @@ var bindings = []binding{
 	{"Run", ":export f.csv", "Export the result shown", "Also .json, .md and .xlsx. Writes the rows in the grid, as shown: a result cut at row_limit is exported cut, and the message says so. Never replaces a file; :export! does. Files are private (0600)."},
 	{"Run", `\copy`, "Stream rows to or from a file", `As in psql. \copy (select …) to 'out.csv' csv header streams every row into the file (never replaces one). \copy table from 'in.csv' csv header loads a file: refused in READ; in WRITE it runs in a transaction, so :commit keeps it and :rollback undoes it. Neither holds the rows in memory; ctrl+c cancels.`},
 
-	{"Session", ":rw", "Allow writes", "Back to read-only with :ro. Every session starts READ: the server refuses writes. Deliberately a typed command, not a key. A connection marked read-only (READ ONLY in the bar) refuses :rw."},
+	{"Session", "space m", "Toggle READ / WRITE", "Also :rw (allow writes) and :ro (read-only). Every session starts READ: the server refuses writes. Only with no transaction open. A connection marked read-only (READ ONLY in the bar) refuses."},
 	{"Session", ":commit", "Commit the transaction", "In WRITE, the first statement opens a transaction; the bar shows TRANSACTION until you commit or roll back."},
 	{"Session", ":rollback", "Roll back the transaction", "The only way out of a FAILED TRANSACTION."},
 	{"Session", "space ee", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
@@ -55,7 +55,7 @@ var bindings = []binding{
 	{"Editor", "w b e", "Word motions", "Also W B E 0 ^ $ gg G f t F T ; , with counts."},
 	{"Editor", "x r ~ J", "Small edits", "Also X D C s S Y."},
 
-	{"App", "?", "Keybindings", "Also :help. After space, the bottom line lists the keys that can follow."},
+	{"App", "?", "Keybindings", "Also :help. After space, a box lists the keys that can follow."},
 	{"App", "alt+backspace", "Delete a word in a text box", "Also ctrl+w; alt+d deletes the next word. A word is letters, digits and _, so in a URL or path it stops at : / @ ."},
 	{"App", ":qa", "Quit", "Refused during a transaction; :qa! quits anyway and the server rolls back."},
 }

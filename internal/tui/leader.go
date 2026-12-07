@@ -4,6 +4,8 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/2SSK/pgterm/internal/editor"
 )
@@ -38,6 +40,7 @@ var leaderKeys = []leaderKey{
 	{"ee", "connections", func(m *Model, _ bool) tea.Cmd { return m.openConnWindow() }},
 	{"r", "runbooks", func(m *Model, _ bool) tea.Cmd { return m.openRunbooks() }},
 	{"a", "processes", func(m *Model, _ bool) tea.Cmd { return m.openActivity() }},
+	{"m", "read/write", func(m *Model, _ bool) tea.Cmd { return m.setAccess(!m.write) }},
 }
 
 // leaderKey takes the next key after space. A full sequence runs its
@@ -69,9 +72,9 @@ func (m *Model) leaderKey(k tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// whichKey is the bottom line while a leader sequence waits: each next key
-// and what it does, or the group it opens.
-func (m Model) whichKey() string {
+// whichKey lists, while a leader sequence waits, each next key and what
+// it does, or the group it opens.
+func (m Model) whichKey() []string {
 	at := strings.TrimPrefix(m.leader, " ")
 	var parts []string
 	seen := map[string]bool{}
@@ -91,5 +94,38 @@ func (m Model) whichKey() string {
 			parts = append(parts, m.st.header.Render(next)+" "+leaderGroups[at+next]+"…")
 		}
 	}
-	return m.st.dim.Render(strings.TrimSpace("space "+at)+" → ") + strings.Join(parts, "  ")
+	return parts
+}
+
+// whichKeyBox draws the list in a box above the bottom line, in as many
+// columns as the width allows, as Neovim's which-key does.
+func (m Model) whichKeyBox() string {
+	parts := m.whichKey()
+	cell := 0
+	for _, p := range parts {
+		cell = max(cell, ansi.StringWidth(p))
+	}
+	cell += 3
+	cols := max(1, min(len(parts), (m.width-4)/cell))
+	var lines []string
+	for i := 0; i < len(parts); i += cols {
+		var row strings.Builder
+		for j, p := range parts[i:min(i+cols, len(parts))] {
+			if j > 0 {
+				row.WriteString(strings.Repeat(" ", 3))
+			}
+			row.WriteString(p + strings.Repeat(" ", cell-3-ansi.StringWidth(p)))
+		}
+		lines = append(lines, row.String())
+	}
+	title := strings.TrimSpace("space " + strings.TrimPrefix(m.leader, " "))
+	box := lipgloss.NewStyle().Border(lipgloss.RoundedBorder()).BorderForeground(m.st.theme.Border).
+		Padding(0, 1).Render(strings.Join(lines, "\n"))
+	// The title goes in the top border, as in the other windows.
+	top, rest, _ := strings.Cut(box, "\n")
+	label := m.st.header.Render(" " + title + " ")
+	if w := ansi.StringWidth(top); w > ansi.StringWidth(label)+3 {
+		top = ansi.Truncate(top, 2, "") + label + ansi.TruncateLeft(top, 2+ansi.StringWidth(label), "")
+	}
+	return top + "\n" + rest
 }

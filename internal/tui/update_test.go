@@ -1943,13 +1943,13 @@ func TestLeader(t *testing.T) {
 	m := withSQL(&fakeDB{}, "select 1")
 	m, _ = update(t, m, char(' '))
 	line := ansi.Strip(m.View().Content)
-	for _, want := range []string{"space → ", "w save", "q close", "t tabs…", "f find…", "e explore…", "r runbooks", "a processes"} {
+	for _, want := range []string{"─ space ─", "w save", "q close", "t tabs…", "f find…", "e explore…", "r runbooks", "a processes", "m read/write"} {
 		if !strings.Contains(line, want) {
 			t.Errorf("after space the bottom line lists %q:\n%s", want, line)
 		}
 	}
 	m, _ = update(t, m, char('f'))
-	if line := ansi.Strip(m.View().Content); !strings.Contains(line, "space f → ") || !strings.Contains(line, "q queries") || !strings.Contains(line, "h history") || !strings.Contains(line, "f format") {
+	if line := ansi.Strip(m.View().Content); !strings.Contains(line, "─ space f ─") || !strings.Contains(line, "q queries") || !strings.Contains(line, "h history") || !strings.Contains(line, "f format") {
 		t.Errorf("after space f, the group's keys:\n%s", line)
 	}
 	m, _ = update(t, m, esc)
@@ -1981,10 +1981,20 @@ func TestLeader(t *testing.T) {
 	if !strings.Contains(m.message, "space z is not a key") || m.leader != "" {
 		t.Errorf("unknown: %q", m.message)
 	}
-	m, _ = update(t, m, char(' '), char('w'))
-	m, _ = update(t, m, esc)
+	m, cmd := update(t, m, char(' '), char('m'))
+	m = apply(t, m, cmd)
+	if !m.write || !strings.Contains(ansi.Strip(m.accessText()), "WRITE") {
+		t.Fatal("space m allows writes")
+	}
+	m, cmd = update(t, m, char(' '), char('m'))
+	m = apply(t, m, cmd)
 	if m.write {
-		t.Error("no key allows writes: only :rw")
+		t.Error("space m again is read-only")
+	}
+	m.conns, m.connName = []ConnectionInfo{{Name: "prod", ReadOnly: true}}, "prod"
+	m, cmd = update(t, m, char(' '), char('m'))
+	if cmd != nil || m.write || !strings.Contains(m.message, "read-only") {
+		t.Errorf("a read_only connection refuses it: %q", m.message)
 	}
 
 	t.Run("H and L switch tabs", func(t *testing.T) {
