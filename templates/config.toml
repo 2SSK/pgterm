@@ -1,0 +1,60 @@
+# pgterm configuration.
+# Every option is shown with its default. Uncomment a line to change it.
+# Saved queries live next to this file in queries/; open tabs are kept in
+# $XDG_STATE_HOME/pgterm/tabs.
+
+[main]
+# tokyonight, or terminal to use your terminal's own 16 colours.
+# theme = "tokyonight"
+
+# How SQL NULL is shown in results. It is drawn dim, so it never looks like
+# an empty string.
+# null_string = "NULL"
+
+# The connection to open when pgterm is started without one.
+# default_connection = "local"
+
+# Rows loaded per result. The server stops there, so a huge SELECT stays
+# quick and small; :all runs the statement again without the limit.
+# 0 loads every row.
+# row_limit = 1000
+
+# Statements kept in each connection's history (space fh), newest first.
+# 0 keeps no history.
+# history_size = 10000
+
+[editor]
+# Line numbers relative to the cursor, as vim's relativenumber.
+# relative_number = false
+
+# Two keys typed quickly in insert mode that act as Esc, e.g. "jk".
+# insert_escape = ""
+
+[colors]
+# Override any colour of the theme by role: "#rrggbb" or an ANSI number.
+# Roles: bg fg dim line_nr cursor_line_nr selection border stripe row_band
+# status_bg status_fg mode_fg normal insert visual output keyword string
+# number comment operator function type variable header read write error
+# keyword = "#bb9af7"
+
+# Named connections: start one with "pgterm <name>", or add, edit and
+# delete them in pgterm with space ee.
+# The url holds no password. pgterm uses, in order: PGPASSWORD, ~/.pgpass,
+# the one saved in the system keyring from the connection form, then asks.
+# SSL options go in the url: sslmode, sslrootcert, sslcert, sslkey.
+# An [connections.<name>.ssh] table tunnels through a bastion, using your
+# ssh-agent or key; the bastion's host key must be in ~/.ssh/known_hosts.
+#
+# [connections.local]
+# url = "postgres://me@localhost:5432/app"
+#
+# [connections.prod]
+# url = "postgres://app@db.internal:5432/app?sslmode=verify-full"
+# group = "production"   # connections are listed under their group
+# read_only = true       # :rw is refused for this connection
+#
+# [connections.prod.ssh]
+# host = "bastion.example.com"
+# port = 22
+# user = "me"
+# key = "~/.ssh/id_ed25519"

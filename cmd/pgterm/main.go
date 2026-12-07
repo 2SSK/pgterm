@@ -28,12 +28,18 @@ import (
 	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/tui"
 	"github.com/2SSK/pgterm/internal/workspace"
+	"github.com/2SSK/pgterm/templates"
 )
 
 const usage = `usage: pgterm [name | url]
+       pgterm --default-config | --example-config
 
-  name   a [connections.<name>] table in the config file
-  url    postgres://user@host:port/db, or key=value settings
+  name              a [connections.<name>] table in the config file
+  url               postgres://user@host:port/db, or key=value settings
+  --default-config  print the config written on first run: every option,
+                    at its default, explained
+  --example-config  print a filled-in config: SSL, an SSH tunnel, a
+                    read-only production connection
 
 The config file is %s
 `
@@ -58,6 +64,12 @@ func run(args []string) error {
 	case len(args) == 1 && (args[0] == "-h" || args[0] == "--help"):
 		fmt.Printf(usage, path)
 		return nil
+	case len(args) == 1 && args[0] == "--default-config":
+		_, err := os.Stdout.Write(templates.Config)
+		return err
+	case len(args) == 1 && args[0] == "--example-config":
+		_, err := os.Stdout.Write(templates.ConfigExample)
+		return err
 	case len(args) == 1:
 		arg = args[0]
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/runbook"
+	"github.com/2SSK/pgterm/templates"
 )
 
 // A runbook is edited in a tab linked to its file, as a saved query is:
@@ -130,15 +131,9 @@ func (m *Model) newRunbook(name string) tea.Cmd {
 			msg.err = errors.New("the server did not say which database this is")
 			return msg
 		}
-		msg.sql = fmt.Sprintf(`-- runbook: %s
--- database: %s
-
--- step: look first
-select 1;
-
--- step: change
--- update … where …;
-`, name, res.Rows[0][0])
+		if msg.sql, msg.err = templates.Runbook(name, string(res.Rows[0][0])); msg.err != nil {
+			return msg
+		}
 		if msg.err = os.MkdirAll(dir, 0o700); msg.err != nil {
 			return msg
 		}

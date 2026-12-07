@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/2SSK/pgterm/templates"
 )
 
 func write(t *testing.T, body string) string {
@@ -125,9 +127,13 @@ func TestDefaultPath(t *testing.T) {
 	}
 }
 
-// TestExampleConfig keeps docs/config.example.toml loadable and complete.
+// TestExampleConfig keeps templates/config.example.toml loadable.
 func TestExampleConfig(t *testing.T) {
-	cfg, created, err := Load("../../docs/config.example.toml")
+	path := filepath.Join(t.TempDir(), "config.toml")
+	if err := os.WriteFile(path, templates.ConfigExample, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, created, err := Load(path)
 	if err != nil || created {
 		t.Fatalf("the example must load as it is: %v", err)
 	}
