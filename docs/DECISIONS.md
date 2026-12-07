@@ -100,11 +100,15 @@ there; vim's screen-top/bottom motions are not in pgterm), `?` lists the
 keys, and
 which-key-style groups gather the rest: `f` find (`fq` saved queries, `fh`
 history, `ff` format), `e` explore (`ee` connections), then `r` runbooks
-and `a` live queries (processes). After `space` the bottom line lists what
-can follow, as which-key does; `esc` cancels. One table
-(`tui/leader.go`) drives both the keys and that line. **Allowing writes is
-never a key**: `space w` meant "allow writes" before, and a Neovim hand
-types it to save, so writes moved to the typed `:rw` only.
+`a` live queries (processes), and `m` read/write. After `space` a box
+above the bottom line lists what can follow, in as many columns as fit, as
+Neovim's which-key does; `esc` cancels. One table (`tui/leader.go`)
+drives both the keys and that box. **READ/WRITE is `space m`, not
+`space w`**: `space w` once allowed writes, and a Neovim hand types it to
+save, so the toggle moved to a key with no habit behind it; `:rw` and
+`:ro` say it in words. Either way the bar says `READ` or `WRITE`, a
+`read_only` connection refuses, and the mode changes only with no
+transaction open.
 
 **Tests** type key strings (`"d2w"`, `"ci("`, `"<esc>"`) into an editor and
 check the text and the cursor, case by case.

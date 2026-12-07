@@ -10,7 +10,7 @@ Key names: `ctrl+x` is Ctrl and x together, `alt+x` is Alt (Option) and x,
 
 In the editor's normal mode, `space` starts a command, as a `<leader>` in
 Neovim. Some are one key, others a group letter and a key. After `space`
-the bottom line lists what can follow; `esc` cancels.
+a box lists what can follow, as which-key does; `esc` cancels.
 
 | Keys | Does |
 |---|---|
@@ -23,8 +23,7 @@ the bottom line lists what can follow; `esc` cancels.
 | `space ee` | Connections and databases |
 | `space r` | Runbooks |
 | `space a` | Live queries (the server's processes) |
-
-Writes are never a key: `:rw` allows them, `:ro` goes back.
+| `space m` | Toggle READ / WRITE (also `:rw`, `:ro`) |
 
 ## Screen
 
@@ -55,7 +54,7 @@ Writes are never a key: `:rw` allows them, `:ro` goes back.
 
 | Key | Does |
 |---|---|
-| `:rw` | Allow writes; `:ro` goes back. Every session starts `READ`. A typed command on purpose, never a key. A connection marked `read_only` shows `READ ONLY` and refuses |
+| `space m` | Toggle READ / WRITE (also `:rw` allows writes, `:ro` goes back). Every session starts `READ`. A connection marked `read_only` shows `READ ONLY` and refuses |
 | `:commit` | Commit. In `WRITE`, the first statement opens a transaction; the bar shows `TRANSACTION mm:ss` |
 | `:rollback` | Roll back; the only way out of `FAILED TRANSACTION` |
 | `space ee` | Connections window (also `:conn`, or `\c` alone) |
