@@ -47,7 +47,7 @@ func (m *Model) clearResult(why string) {
 }
 
 func newRunbooksWindow() listWindow {
-	p := newPicker("⏎ start · esc close", "Runbooks")
+	p := newPicker("⏎ start · ctrl+e edit · ctrl+n new · ctrl+x delete · esc close", "Runbooks")
 	p.details = true
 	return listWindow{pick: p}
 }
@@ -63,31 +63,55 @@ func (m *Model) openRunbooks() tea.Cmd {
 		m.message = m.st.err.Render(err.Error())
 		return nil
 	}
-	if len(list) == 0 {
-		m.message = "No runbooks: put .sql files with -- runbook: and -- step: markers in " + m.rbDir
-		return nil
-	}
 	items := make([]pickItem, len(list))
 	for i, e := range list {
 		items[i] = pickItem{id: e.Path, label: e.Name, note: filepath.Base(e.Path), detail: e.Path}
 	}
-	m.rbwin.open, m.rbwin.err = true, ""
+	m.rbwin.open, m.rbwin.err, m.rbwin.deleting = true, "", ""
+	if len(list) == 0 {
+		m.rbwin.err = "No runbooks yet: ctrl+n creates one in " + m.rbDir
+	}
 	return m.rbwin.pick.open(items)
 }
 
 func (m *Model) runbooksKey(k tea.KeyPressMsg) tea.Cmd {
 	w := &m.rbwin
+	if path := w.deleting; path != "" {
+		w.deleting = ""
+		if k.String() == "y" {
+			m.deleteRunbook(path)
+		}
+		return nil
+	}
 	w.err = ""
 	if cmd, used := w.pick.key(k); used {
 		return cmd
 	}
+	it, ok := w.pick.selected()
 	switch k.String() {
 	case "esc", "ctrl+c":
 		w.open = false
 		w.pick.close()
 	case "enter":
-		if it, ok := w.pick.selected(); ok {
+		if ok {
 			return m.startRunbook(it.id)
+		}
+	case "ctrl+e":
+		if ok {
+			w.open = false
+			w.pick.close()
+			m.editRunbook(it.id, it.label)
+		}
+	case "ctrl+n":
+		w.open = false
+		w.pick.close()
+		m.cmdActive = true
+		m.cmdline.SetValue("runbook ")
+		m.cmdline.CursorEnd()
+		return m.cmdline.Focus()
+	case "ctrl+x":
+		if ok {
+			w.deleting = it.id
 		}
 	}
 	return nil
@@ -104,6 +128,8 @@ func (m *Model) startRunbook(path string) tea.Cmd {
 		return refuse("A runbook writes: :rw first.")
 	case m.tx != db.TxIdle:
 		return refuse("A transaction is open: :commit or :rollback it first.")
+	case m.unsavedRunbook(path):
+		return refuse("Its tab has unsaved changes: space w saves them first.")
 	}
 	rb, err := runbook.Parse(path)
 	if err != nil {

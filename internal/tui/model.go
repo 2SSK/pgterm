@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -72,6 +74,7 @@ type tab struct {
 	id       int
 	name     string
 	saved    string // slug of the saved query this tab is linked to
+	runbook  string // or the path of the runbook file it edits
 	savedSQL string // its text as last saved
 
 	hl      *sqltext.Highlighter
@@ -264,6 +267,11 @@ func (m *Model) restore(ws workspace.Workspace) {
 				m.tab().saved, m.tab().savedSQL = t.Saved, sql
 			}
 		}
+		if t.Runbook != "" {
+			if data, err := os.ReadFile(t.Runbook); err == nil {
+				m.tab().runbook, m.tab().savedSQL = t.Runbook, string(data)
+			}
+		}
 	}
 	if len(m.tabs) == 0 {
 		m.openTab(0, "")
@@ -275,7 +283,7 @@ func (m *Model) restore(ws workspace.Workspace) {
 func (m Model) Workspace() workspace.Workspace {
 	ws := workspace.Workspace{Current: m.cur}
 	for _, t := range m.tabs {
-		ws.Tabs = append(ws.Tabs, workspace.Tab{Name: t.name, SQL: t.ed.Value(), Saved: t.saved})
+		ws.Tabs = append(ws.Tabs, workspace.Tab{Name: t.name, SQL: t.ed.Value(), Saved: t.saved, Runbook: t.runbook})
 	}
 	return ws
 }
@@ -446,6 +454,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case runbookMsg:
 		cmd = m.runbookDone(msg)
 
+	case runbookSavedMsg:
+		cmd = m.runbookSaved(msg)
+
+	case runbookCreatedMsg:
+		m.runbookCreated(msg)
+
 	case catalogMsg:
 		m.catalogLoaded(msg)
 
@@ -562,6 +576,19 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.tabKey(k.String(), typing) {
 		return nil
 	}
+	// H and L switch tabs, as shift+h/l in a Neovim config: in the results,
+	// and in the editor's normal mode when no command is half typed.
+	if key := k.String(); key == "H" || key == "L" || key == "shift+h" || key == "shift+l" {
+		ed := m.tab().ed
+		if m.focus == paneOutput || ed.Mode() == editor.Normal && ed.Pending() == "" {
+			step := 1
+			if key == "H" || key == "shift+h" {
+				step = len(m.tabs) - 1
+			}
+			m.cur = (m.cur + step) % len(m.tabs)
+			return nil
+		}
+	}
 	switch k.String() {
 	case "ctrl+s":
 		return m.ctrlS()
@@ -638,6 +665,9 @@ func (m *Model) confirmClose(key string) tea.Cmd {
 // ctrlS saves a tab that is already a saved query; a new one first asks for
 // a name on the command line, suggesting the tab's own.
 func (m *Model) ctrlS() tea.Cmd {
+	if m.tab().runbook != "" {
+		return m.saveRunbook(false)
+	}
 	if m.tab().saved != "" {
 		return m.saveQuery("", false, false)
 	}
@@ -782,6 +812,9 @@ func (m *Model) execute(line string) tea.Cmd {
 	case "qa!", "qall!":
 		return m.quit(true)
 	case "wq", "x":
+		if m.tab().runbook != "" {
+			return m.saveRunbook(true)
+		}
 		return m.saveQuery(arg, false, true)
 	case "rw", "ro":
 		return m.setAccess(name == "rw")
@@ -801,6 +834,13 @@ func (m *Model) execute(line string) tea.Cmd {
 	case "tabc!", "tabclose!":
 		m.closeTab(true)
 	case "w", "w!":
+		if m.tab().runbook != "" {
+			if arg != "" {
+				m.message = m.st.err.Render("This tab is the runbook " + m.tab().runbook + ": :w saves it there")
+				return nil
+			}
+			return m.saveRunbook(false)
+		}
 		return m.saveQuery(arg, name == "w!", false)
 	case "all":
 		m.focus = paneEditor
@@ -822,6 +862,9 @@ func (m *Model) execute(line string) tea.Cmd {
 	case "activity":
 		return m.openActivity()
 	case "runbook", "runbooks":
+		if arg != "" {
+			return m.newRunbook(arg)
+		}
 		return m.openRunbooks()
 	case "tabn", "tabnext":
 		m.cur = (m.cur + 1) % len(m.tabs)
@@ -929,7 +972,7 @@ func txTick() tea.Cmd {
 // since: the dot in the tab bar. Empty tabs are never dirty.
 func (t tab) dirty() bool {
 	v := t.ed.Value()
-	return strings.TrimSpace(v) != "" && (t.saved == "" || v != t.savedSQL)
+	return strings.TrimSpace(v) != "" && (t.saved == "" && t.runbook == "" || v != t.savedSQL)
 }
 
 // closeTab closes the current tab; a dirty one asks first unless forced.
@@ -1217,7 +1260,7 @@ func (m Model) hint() string {
 	case mode == editor.Insert:
 		return "esc normal · " + run + " run"
 	case mode == editor.Normal:
-		return "? keys · i insert · ⏎ run · space ee connections · space fq queries · :rw writes · alt+h/l tabs"
+		return "? keys · i insert · ⏎ run · space ee connections · space fq queries · :rw writes · H/L tabs"
 	default:
 		return run + " run selection · y yank · d delete · esc cancel"
 	}
@@ -1318,22 +1361,23 @@ func (m Model) tabBar() string {
 	return ansi.Truncate(bar, m.width, "")
 }
 
-// statusLine is the band between editor and output: the mode block, the
+// statusLine is the band between editor and output, one tone as in vim:
+// the mode word in its colour, the
 // tabs, the session, a half-typed command and the access mode.
 func (m Model) statusLine() string {
 	ed := m.tabs[m.cur].ed
-	word, bg := ed.Mode().String(), m.st.theme.Normal
+	word, fg := ed.Mode().String(), m.st.theme.Normal
 	switch {
 	case m.cmdActive:
 		word = "COMMAND"
 	case m.focus == paneOutput:
-		word, bg = "OUTPUT", m.st.theme.Output
+		word, fg = "OUTPUT", m.st.theme.Output
 	case ed.Mode() == editor.Insert:
-		bg = m.st.theme.Insert
+		fg = m.st.theme.Insert
 	case ed.Mode() == editor.Visual || ed.Mode() == editor.VisualLine:
-		bg = m.st.theme.Visual
+		fg = m.st.theme.Visual
 	}
-	left := m.st.mode.Background(bg).Render(word)
+	left := m.st.mode.Foreground(fg).Render(word)
 	right := m.st.status.Render(ed.Pending()+" ") + m.accessText()
 
 	room := max(m.width-ansi.StringWidth(left)-ansi.StringWidth(right), 0)
@@ -1413,7 +1457,7 @@ func (m Model) View() tea.View {
 		overlay(m.listBox(m.hwin, ""), -1, 0)
 	}
 	if m.rbwin.open {
-		overlay(m.listBox(m.rbwin, ""), -1, 0)
+		overlay(m.listBox(m.rbwin, "Delete "+filepath.Base(m.rbwin.deleting)+"?"), -1, 0)
 	}
 	if m.act.open {
 		overlay(m.activityBox())

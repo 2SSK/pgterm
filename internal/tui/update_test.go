@@ -1987,6 +1987,26 @@ func TestLeader(t *testing.T) {
 		t.Error("no key allows writes: only :rw")
 	}
 
+	t.Run("H and L switch tabs", func(t *testing.T) {
+		m := withSQL(&fakeDB{}, "select 1")
+		m, _ = update(t, m, char(' '), char('t'), char('o'), char(' '), char('t'), char('o'))
+		m, _ = update(t, m, char('H'))
+		if m.cur != 1 {
+			t.Fatalf("H: cur=%d", m.cur)
+		}
+		m, _ = update(t, m, char('L'), char('L'))
+		if m.cur != 0 {
+			t.Errorf("L wraps: cur=%d", m.cur)
+		}
+		m, _ = update(t, m, ctrlJ, char('L'))
+		if m.cur != 1 {
+			t.Errorf("L in the results: cur=%d", m.cur)
+		}
+		m, _ = update(t, m, ctrlK, char('i'), char('H'))
+		if m.cur != 1 || !strings.HasSuffix(m.tab().ed.Value(), "H") {
+			t.Errorf("in insert mode H is typed: cur=%d %q", m.cur, m.tab().ed.Value())
+		}
+	})
 	t.Run("in insert mode ctrl+w and ctrl+t are vim's", func(t *testing.T) {
 		m := withSQL(&fakeDB{}, "select id")
 		m, _ = update(t, m, char('A'), tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl}, tea.KeyPressMsg{Code: 't', Mod: tea.ModCtrl})

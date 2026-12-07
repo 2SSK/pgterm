@@ -13,9 +13,10 @@ import (
 )
 
 type Tab struct {
-	Name  string `json:"name"`
-	SQL   string `json:"sql"`
-	Saved string `json:"saved,omitempty"` // the saved query this tab is linked to
+	Name    string `json:"name"`
+	SQL     string `json:"sql"`
+	Saved   string `json:"saved,omitempty"`   // the saved query this tab is linked to
+	Runbook string `json:"runbook,omitempty"` // or the runbook file it edits
 }
 
 type Workspace struct {

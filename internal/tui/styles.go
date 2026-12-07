@@ -19,7 +19,7 @@ type styles struct {
 	err      lipgloss.Style
 
 	status lipgloss.Style // the bar's background and text
-	mode   lipgloss.Style // the mode block, background set per mode
+	mode   lipgloss.Style // the mode word, on the bar's background; its colour is set per mode
 	read   lipgloss.Style
 	write  lipgloss.Style
 	failed lipgloss.Style
@@ -48,7 +48,7 @@ func newStyles(t theme.Theme, nullText string) styles {
 		border:   lipgloss.NewStyle().Foreground(t.Border),
 		err:      lipgloss.NewStyle().Foreground(t.Error).Bold(true),
 		status:   status,
-		mode:     lipgloss.NewStyle().Foreground(t.ModeFg).Bold(true).Padding(0, 1),
+		mode:     status.Bold(true).Padding(0, 1),
 		read:     status.Foreground(t.Read).Padding(0, 1),
 		write:    status.Foreground(t.Write).Bold(true).Padding(0, 1),
 		failed:   status.Foreground(t.Error).Bold(true).Padding(0, 1),

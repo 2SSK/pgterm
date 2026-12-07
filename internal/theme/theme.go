@@ -30,8 +30,8 @@ type Theme struct {
 	RowBand      color.Color // background of the result row under the cursor
 
 	StatusBg, StatusFg color.Color
-	ModeFg             color.Color // text on a mode block
-	Normal, Insert     color.Color // mode block backgrounds
+	ModeFg             color.Color // text on the yank flash
+	Normal, Insert     color.Color // the mode word in the status bar
 	Visual, Output     color.Color
 
 	// SQL syntax

@@ -25,7 +25,7 @@ var bindings = []binding{
 	{"Session", "space ee", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
 	{"Session", "ctrl+r", "Show / hide the password", "In the connection form and the password window. Passwords are saved to the system keyring, never to config.toml."},
 	{"Session", "space a", "Live queries", "Also :activity. A live sheet of the server's processes (pid, type, state, duration, query, …) from a second connection, refreshing itself every 2 s; this pgterm is marked ●. hjkl move, ⏎ views a cell, t copies the query into a tab, c cancels a query, K ends a session (both ask y/n), / filters, tab shows every process."},
-	{"Session", "space r", "Runbooks", "Also :runbook. Runs a .sql file from ~/.config/pgterm/runbooks step by step in one transaction (:rw first): n runs the next step, u undoes the last, C commits after you type commit, A or q aborts. A failing step is rolled back on its own; earlier steps stay. Logged in ~/.local/state/pgterm/runbooks."},
+	{"Session", "space r", "Runbooks", "Also :runbook. In the list, ⏎ starts one, ctrl+e edits it in a tab (space w saves and checks it), ctrl+n creates one (also :runbook name), ctrl+x deletes it. Runs a .sql file from ~/.config/pgterm/runbooks step by step in one transaction (:rw first): n runs the next step, u undoes the last, C commits after you type commit, A or q aborts. A failing step is rolled back on its own; earlier steps stay. Logged in ~/.local/state/pgterm/runbooks."},
 	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
 
 	{"Queries", "space fq", "Saved queries", "Also :queries. ⏎ opens one in a tab (or goes to its tab); ctrl+x deletes the file. They are .sql files in ~/.config/pgterm/queries, shared by every connection."},
@@ -34,7 +34,7 @@ var bindings = []binding{
 
 	{"Tabs", "space to", "New tab", "Also ctrl+t and :tabnew [name]. Tabs are kept per connection."},
 	{"Tabs", "space q", "Close the tab", "Also space tx, ctrl+w and :q, which quits on the last tab. A tab with ● asks first; :q! does not. In insert mode ctrl+t and ctrl+w are vim's: ctrl+w deletes the word before the cursor."},
-	{"Tabs", "alt+h / alt+l", "Previous / next tab", "Also alt+← alt+→, gt and gT."},
+	{"Tabs", "H / L", "Previous / next tab", "In normal mode and in the results, as shift+h/l in a Neovim config. Also alt+h alt+l (any mode), alt+← alt+→, gT and gt."},
 	{"Tabs", "alt+1 … alt+9", "Go to tab n", "Also {n}gt."},
 	{"Tabs", ":tabname", "Rename the tab", ""},
 
