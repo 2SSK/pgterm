@@ -12,11 +12,18 @@ const (
 	TxIdle   TxStatus = 'I' // no transaction open
 	TxOpen   TxStatus = 'T' // inside a transaction
 	TxFailed TxStatus = 'E' // inside a failed transaction: only ROLLBACK works
+	TxLost   TxStatus = 'X' // the connection is gone; the server rolled back any transaction
 )
 
-// TxStatus reads the state the server reported with its last ReadyForQuery.
-// Call it only between statements, from the goroutine that ran them.
+// TxStatus reads the state the server reported with its last ReadyForQuery,
+// or TxLost once the connection has closed: the last report would be stale,
+// and the server ends a session's transaction with a ROLLBACK when the
+// session goes. Call it only between statements, from the goroutine that
+// ran them.
 func (db *DB) TxStatus() TxStatus {
+	if db.conn.IsClosed() {
+		return TxLost
+	}
 	return TxStatus(db.conn.TxStatus())
 }
 

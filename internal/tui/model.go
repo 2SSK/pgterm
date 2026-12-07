@@ -763,7 +763,7 @@ func (m *Model) closeOrQuit(force bool) tea.Cmd {
 }
 
 func (m *Model) quit(force bool) tea.Cmd {
-	if m.tx != db.TxIdle && !force {
+	if m.tx != db.TxIdle && m.tx != db.TxLost && !force {
 		m.message = m.st.err.Render("Open transaction: :commit or :rollback first (:qa! quits anyway).")
 		return nil
 	}
@@ -906,6 +906,10 @@ func (m Model) locked() bool {
 }
 
 func (m *Model) setAccess(write bool) tea.Cmd {
+	if m.tx == db.TxLost {
+		m.message = m.lostText()
+		return nil
+	}
 	if write && m.locked() {
 		m.message = m.st.err.Render(m.connName + " is read-only (read_only in config.toml): writes cannot be allowed.")
 		return nil
@@ -929,6 +933,9 @@ func (m *Model) setAccess(write bool) tea.Cmd {
 
 func (m *Model) endTransaction(commit bool) tea.Cmd {
 	switch {
+	case m.tx == db.TxLost:
+		m.message = m.lostText()
+		return nil
 	case m.tx == db.TxIdle:
 		m.message = "No transaction is open."
 		return nil
@@ -955,13 +962,22 @@ func (m *Model) endTransaction(commit bool) tea.Cmd {
 // setTx records the server's transaction state and starts the header timer
 // when a transaction opens.
 func (m *Model) setTx(s db.TxStatus) tea.Cmd {
-	opened := m.tx == db.TxIdle && s != db.TxIdle
+	opened := m.tx == db.TxIdle && (s == db.TxOpen || s == db.TxFailed)
+	if s == db.TxLost && m.tx != db.TxLost {
+		m.message = m.lostText()
+	}
 	m.tx = s
 	if !opened {
 		return nil
 	}
 	m.txStart = time.Now()
 	return txTick()
+}
+
+// lostText says what a lost connection means and what to do.
+func (m Model) lostText() string {
+	return m.st.err.Render("Connection lost: the server rolled back any open transaction, so nothing of it was saved.") +
+		" Reconnect: space ee, ⏎ on the connection (or \\c database)."
 }
 
 func txTick() tea.Cmd {
@@ -1191,7 +1207,11 @@ func (m *Model) runLimit(limit int) tea.Cmd {
 	typed := strings.TrimSpace(sql)
 	sql, isMeta, metaCmd, done := m.metaCommand(sql, n)
 	if done {
-		return metaCmd
+		return metaCmd // \c still works: it is how a lost session reconnects
+	}
+	if m.tx == db.TxLost {
+		m.message = m.lostText()
+		return nil
 	}
 	// Q1: VACUUM and friends cannot run in a transaction block, so they never
 	// get pgterm's BEGIN and are refused while one is open.
@@ -1396,6 +1416,8 @@ func (m Model) accessText() string {
 		s = m.st.write.Render(fmt.Sprintf("TRANSACTION %02d:%02d", int(d.Minutes()), int(d.Seconds())%60))
 	case db.TxFailed:
 		s = m.st.failed.Render("FAILED TRANSACTION")
+	case db.TxLost:
+		return m.st.failed.Render("CONNECTION LOST")
 	}
 	if m.write {
 		return s + m.st.write.Render("WRITE")

@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -32,6 +33,12 @@ func typeName(oid uint32) string {
 //
 // Several statements in sql are refused by the server (42601).
 func (db *DB) Query(ctx context.Context, sql string, limit int) (Result, error) {
+	// The protocol is driven by hand here, bypassing pgconn's own checks.
+	// Once a read has failed, pgconn closes the connection in the
+	// background, and that close writes too: nothing may be sent after it.
+	if db.conn.IsClosed() {
+		return Result{}, ErrLost
+	}
 	fe := db.conn.Frontend()
 	fe.SendParse(&pgproto3.Parse{Query: sql})
 	fe.SendBind(&pgproto3.Bind{})
@@ -90,6 +97,9 @@ func (db *DB) Query(ctx context.Context, sql string, limit int) (Result, error) 
 		}
 	}
 }
+
+// ErrLost is a statement refused because the connection is gone.
+var ErrLost = errors.New("the connection is lost")
 
 // Batch runs several statements with the simple protocol and returns the
 // last statement's result, keeping at most limit of its rows (0: all). The

@@ -197,6 +197,10 @@ func (r *Run) Commit(ctx context.Context) error {
 	if done, all := len(r.Done), len(r.Book.Steps); done < all {
 		return fmt.Errorf("only %d of %d steps done", done, all)
 	}
+	if r.db.TxStatus() == db.TxLost { // COMMIT was never sent: certain, not unknown
+		r.end(RolledBack)
+		return errors.New("the connection was lost before COMMIT: the server rolled back, nothing was saved")
+	}
 	if err := r.log.write(entry{Event: "commit_intent", OpenMS: ms(r.now().Sub(r.Started))}, true); err != nil {
 		return err
 	}
@@ -220,7 +224,7 @@ func (r *Run) Commit(ctx context.Context) error {
 // lost ends the run when an error left no transaction: the session ended
 // and the server rolled it back.
 func (r *Run) lost(_ context.Context, err error) error {
-	if r.db.TxStatus() == db.TxIdle {
+	if s := r.db.TxStatus(); s == db.TxIdle || s == db.TxLost {
 		r.end(RolledBack)
 		return fmt.Errorf("%w; the session ended and nothing was saved", err)
 	}
