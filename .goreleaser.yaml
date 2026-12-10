@@ -1,0 +1,30 @@
+# GoReleaser builds the release binaries when a v* tag is pushed
+# (.github/workflows/release.yml). Try it locally without publishing:
+#   goreleaser release --snapshot --clean
+version: 2
+
+builds:
+  - main: ./cmd/pgterm
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    # The same stamp as make build: the tag itself, v included.
+    ldflags:
+      - -s -w -X main.version={{ .Tag }}
+    # Files in the archive carry the commit time, so a rebuild is identical.
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux, darwin]
+    goarch: [amd64, arm64]
+
+archives:
+  - formats: [tar.gz]
+    files:
+      - LICENSE
+      - README.md
+
+checksum:
+  name_template: checksums.txt
+
+changelog:
+  sort: asc

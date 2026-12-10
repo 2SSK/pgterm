@@ -1,0 +1,32 @@
+name: Release
+
+# Pushing a tag such as v0.1.0 publishes a GitHub Release with binaries.
+on:
+  push:
+    tags: ["v*"]
+
+jobs:
+  # The full CI, every PostgreSQL version, must pass on the tagged commit.
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: ci
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write # create the release and upload its files
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0 # the changelog reads the history since the last tag
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
