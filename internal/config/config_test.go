@@ -6,6 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/lipgloss/v2"
+
+	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/templates"
 )
 
@@ -143,5 +146,75 @@ func TestExampleConfig(t *testing.T) {
 	prod := cfg.Connections["prod"]
 	if !prod.ReadOnly || prod.Group != "work" || prod.SSH == nil || prod.SSH.Host != "bastion.example.com" || len(cfg.Connections) != 3 {
 		t.Errorf("connections: %+v", cfg.Connections)
+	}
+}
+
+func writeColors(t *testing.T, body string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "colors.toml")
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestColorsFile: colors_file sets roles over the theme, [colors] in
+// config.toml wins over the file, and a file that isn't there yet (before the
+// desktop theme first renders it) leaves the theme as it is.
+func TestColorsFile(t *testing.T) {
+	colors := writeColors(t, "[colors]\nkeyword = \"#111111\"\nerror = \"#222222\"\n")
+	cfg, _, err := Load(write(t, "[main]\ncolors_file = \""+colors+"\"\n\n[colors]\nerror = \"#333333\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	th, err := cfg.Theme()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th.Keyword != lipgloss.Color("#111111") {
+		t.Errorf("keyword = %v, want the file's #111111", th.Keyword)
+	}
+	if th.Error != lipgloss.Color("#333333") {
+		t.Errorf("error = %v, want config.toml's #333333 over the file's", th.Error)
+	}
+
+	cfg, _, err = Load(write(t, "[main]\ncolors_file = \""+filepath.Join(t.TempDir(), "none.toml")+"\"\n"))
+	if err != nil {
+		t.Fatalf("a missing colors_file must not stop start-up: %v", err)
+	}
+	if th, err := cfg.Theme(); err != nil || th.Keyword != theme.TokyoNight().Keyword {
+		t.Errorf("missing colors_file: keyword %v err %v, want the theme's own", th.Keyword, err)
+	}
+}
+
+func TestColorsFileHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.WriteFile(filepath.Join(home, "c.toml"), []byte("[colors]\nnumber = \"5\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _, err := Load(write(t, "[main]\ncolors_file = \"~/c.toml\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if th, err := cfg.Theme(); err != nil || th.Number != lipgloss.Color("5") {
+		t.Errorf("~ in colors_file: number %v err %v", th.Number, err)
+	}
+}
+
+func TestColorsFileErrorsNameTheFile(t *testing.T) {
+	for name, body := range map[string]string{
+		"unknown role": "[colors]\nkeywrd = \"#111111\"\n",
+		"bad colour":   "[colors]\nkeyword = \"red\"\n",
+		"unknown key":  "[main]\ntheme = \"terminal\"\n",
+		"bad toml":     "[colors\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			colors := writeColors(t, body)
+			_, _, err := Load(write(t, "[main]\ncolors_file = \""+colors+"\"\n"))
+			if err == nil || !strings.Contains(err.Error(), colors) {
+				t.Errorf("err = %v, want one naming %s", err, colors)
+			}
+		})
 	}
 }

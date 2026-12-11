@@ -97,6 +97,10 @@ type queryDoneMsg struct {
 	tx      db.TxStatus
 }
 
+// ThemeMsg recolours the open screen: the program sends it when the desktop's
+// theme changes (SIGUSR1).
+type ThemeMsg struct{ Theme theme.Theme }
+
 // controlMsg ends a session command (:rw, :ro, :commit, :rollback).
 type controlMsg struct {
 	note  string
@@ -361,6 +365,12 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) update(msg tea.Msg) tea.Cmd {
 	var cmd tea.Cmd
 	switch msg := msg.(type) {
+	case ThemeMsg:
+		m.st = newStyles(msg.Theme, m.st.nullText)
+		for i := range m.tabs {
+			m.tabs[i].ed.SetStyles(m.st.editor)
+		}
+
 	case tea.KeyPressMsg:
 		cmd = m.key(msg)
 

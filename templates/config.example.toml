@@ -11,6 +11,7 @@
 
 [main]
 theme = "tokyonight"          # or "terminal": your terminal's 16 colours
+colors_file = "~/.local/state/desktop/theme/pgterm.toml" # more [colors], re-read on SIGUSR1
 null_string = "∅"             # how SQL NULL reads in results (drawn dim)
 default_connection = "local"  # opened by plain `pgterm`
 row_limit = 1000              # rows loaded per result; :all loads every row; 0 = no limit

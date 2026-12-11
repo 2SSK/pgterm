@@ -7,6 +7,12 @@
 # tokyonight, or terminal to use your terminal's own 16 colours.
 # theme = "tokyonight"
 
+# A file of more [colors], written by another program: a desktop theme that
+# renders pgterm's colours. Its roles apply over the theme, and [colors]
+# below over both. pgterm reads it again on SIGUSR1, so a theme switch
+# recolours a running pgterm. A file that isn't there yet is skipped.
+# colors_file = "~/.local/state/desktop/theme/pgterm.toml"
+
 # How SQL NULL is shown in results. It is drawn dim, so it never looks like
 # an empty string.
 # null_string = "NULL"

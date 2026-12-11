@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/signal"
 	"sort"
+	"syscall"
 
 	tea "charm.land/bubbletea/v2"
 	"golang.org/x/term"
@@ -25,7 +27,6 @@ import (
 	"github.com/2SSK/pgterm/internal/library"
 	"github.com/2SSK/pgterm/internal/runbook"
 	"github.com/2SSK/pgterm/internal/secret"
-	"github.com/2SSK/pgterm/internal/theme"
 	"github.com/2SSK/pgterm/internal/tui"
 	"github.com/2SSK/pgterm/internal/workspace"
 	"github.com/2SSK/pgterm/templates"
@@ -92,14 +93,9 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
-	th, err := theme.ByName(cfg.Main.Theme)
+	th, err := cfg.Theme()
 	if err != nil {
 		return err
-	}
-	for role, value := range cfg.Colors {
-		if err := th.Set(role, value); err != nil {
-			return err
-		}
 	}
 
 	// A password typed now is kept, in memory only, for the session's other
@@ -170,7 +166,14 @@ func run(args []string) error {
 	if h, ok := hist.open(key); ok {
 		opts.History = h
 	}
-	final, err := tea.NewProgram(tui.New(conn, opts)).Run()
+	p := tea.NewProgram(tui.New(conn, opts))
+	// A desktop theme switch sends SIGUSR1 after it rewrites colors_file.
+	themeSignals := make(chan os.Signal, 1)
+	signal.Notify(themeSignals, syscall.SIGUSR1)
+	go followTheme(cfg, themeSignals, p.Send)
+	final, err := p.Run()
+	signal.Stop(themeSignals)
+	close(themeSignals)
 	if err != nil {
 		return fmt.Errorf("run tui: %w", err)
 	}
@@ -183,6 +186,17 @@ func run(args []string) error {
 		}
 	}
 	return nil
+}
+
+// followTheme builds the theme again on each signal, colors_file read afresh,
+// and sends it to the screen. A file that no longer loads keeps the colours
+// on screen. It returns when signals is closed.
+func followTheme(cfg config.Config, signals <-chan os.Signal, send func(tea.Msg)) {
+	for range signals {
+		if th, err := cfg.Theme(); err == nil {
+			send(tui.ThemeMsg{Theme: th})
+		}
+	}
 }
 
 func label(t connect.Target, conn *db.DB) string {

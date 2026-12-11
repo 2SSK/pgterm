@@ -31,6 +31,7 @@ type Config struct {
 
 type Main struct {
 	Theme             string `toml:"theme"`
+	ColorsFile        string `toml:"colors_file"` // more [colors], from another program; ~ is the home directory
 	NullString        string `toml:"null_string"`
 	DefaultConnection string `toml:"default_connection"`
 	HistorySize       int    `toml:"history_size"` // entries kept per connection; 0: no history
@@ -105,9 +106,8 @@ func Load(path string) (cfg Config, created bool, err error) {
 }
 
 func (c Config) validate() error {
-	th, err := theme.ByName(c.Main.Theme)
-	if err != nil {
-		return fmt.Errorf("[main] %w", err)
+	if _, err := c.Theme(); err != nil {
+		return err
 	}
 	if c.Main.RowLimit < 0 {
 		return fmt.Errorf("[main] row_limit %d: use 0 to load every row", c.Main.RowLimit)
@@ -121,11 +121,6 @@ func (c Config) validate() error {
 	if n := len([]rune(c.Editor.InsertEscape)); n != 0 && n != 2 {
 		return fmt.Errorf("[editor] insert_escape %q: want two keys, such as \"jk\", or \"\"", c.Editor.InsertEscape)
 	}
-	for _, role := range sortedKeys(c.Colors) {
-		if err := th.Set(role, c.Colors[role]); err != nil {
-			return fmt.Errorf("[colors] %w", err)
-		}
-	}
 	for _, name := range sortedKeys(c.Connections) {
 		if err := c.Connections[name].validate(); err != nil {
 			return fmt.Errorf("connections.%s: %w", name, err)
@@ -137,6 +132,68 @@ func (c Config) validate() error {
 		}
 	}
 	return nil
+}
+
+// Theme is the named theme, then colors_file's [colors] over it (a desktop
+// theme renders that file), then config.toml's own [colors] over both. The
+// file is read again on every call, so calling Theme again picks up a new
+// desktop theme. A colors_file that doesn't exist yet is skipped.
+func (c Config) Theme() (theme.Theme, error) {
+	th, err := theme.ByName(c.Main.Theme)
+	if err != nil {
+		return th, fmt.Errorf("[main] %w", err)
+	}
+	if c.Main.ColorsFile != "" {
+		colors, err := readColors(c.Main.ColorsFile)
+		if err != nil {
+			return th, err
+		}
+		if err := setColors(&th, colors); err != nil {
+			return th, fmt.Errorf("%s: [colors] %w", c.Main.ColorsFile, err)
+		}
+	}
+	if err := setColors(&th, c.Colors); err != nil {
+		return th, fmt.Errorf("[colors] %w", err)
+	}
+	return th, nil
+}
+
+func setColors(th *theme.Theme, colors map[string]string) error {
+	for _, role := range sortedKeys(colors) {
+		if err := th.Set(role, colors[role]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// readColors reads the [colors] table of a colors_file; a missing file has none.
+func readColors(path string) (map[string]string, error) {
+	if rest, ok := strings.CutPrefix(path, "~/"); ok {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return nil, fmt.Errorf("colors_file %s: find home directory: %w", path, err)
+		}
+		path = filepath.Join(home, rest)
+	}
+	var file struct {
+		Colors map[string]string `toml:"colors"`
+	}
+	md, err := toml.DecodeFile(path, &file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		var pe toml.ParseError
+		if errors.As(err, &pe) {
+			return nil, fmt.Errorf("%s: line %d: %s", path, pe.Position.Line, pe.Message)
+		}
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	if keys := md.Undecoded(); len(keys) > 0 {
+		return nil, fmt.Errorf("%s: unknown key %s: a colors_file holds only [colors]", path, keys[0])
+	}
+	return file.Colors, nil
 }
 
 func (c Connection) validate() error {
