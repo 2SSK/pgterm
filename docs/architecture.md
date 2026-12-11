@@ -23,9 +23,34 @@ established libraries; no compatibility layers, so a replaced path is removed
   `export`, `theme`, `tui`; and `templates/` at the root, the files pgterm
   writes or prints ([configuration.md](configuration.md)).
 - **Testing:** unit tests for every package; the database packages run
-  against a real PostgreSQL (CI uses PostgreSQL 18); the statement splitter
-  is fuzzed; the SSH tunnel is tested through an SSH server started inside
-  the test.
+  against a real PostgreSQL (CI runs every version from 15 to 19, as does
+  `make test-matrix` in containers); the statement splitter is fuzzed; the
+  SSH tunnel is tested through an SSH server started inside the test.
+
+## Builds, releases, install
+
+- **One static binary** (`CGO_ENABLED=0`), stripped (`-s -w`) and built with
+  `-trimpath`; `main.version` is stamped from the git tag, so
+  `pgterm --version` names the exact build.
+- **Releases are made by GoReleaser** ([.goreleaser.yaml](../.goreleaser.yaml))
+  when a `v*` tag is pushed, and only after the full CI passes on that commit:
+  Linux and macOS, amd64 and arm64, cross-compiled on one Linux runner (pure
+  Go needs no macOS machine), plus `checksums.txt`. Archive names carry no
+  version (`pgterm_darwin_arm64.tar.gz`), so
+  `releases/latest/download/<archive>` always means the newest one.
+- **`scripts/install.sh`** is the `curl … | sh` installer: plain POSIX `sh`
+  (tested under bash and busybox), curl or wget, `sha256sum` or `shasum`.
+  It picks the archive for `uname`, takes the native arm64 build under
+  Rosetta, refuses an archive whose checksum does not match, and installs
+  to `~/.local/bin` with no sudo by copying then renaming, so a running
+  pgterm is never half overwritten. The whole script is one function called
+  on the last line, so a download cut short runs nothing. This is the
+  rustup, uv and starship pattern; a Homebrew tap can come later from the
+  same GoReleaser run.
+- **macOS binaries are not signed or notarized.** Gatekeeper only checks
+  files a browser or similar app quarantines; `curl` sets no quarantine
+  flag, so the script's install runs as is. A browser download needs
+  `xattr -d com.apple.quarantine pgterm` once.
 
 ## Files on disk
 
