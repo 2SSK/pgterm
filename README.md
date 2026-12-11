@@ -8,6 +8,8 @@
 and SRE work: look at data, fix it, and see what the server is doing,
 without opening a GUI.
 
+![pgterm: connections, completion, results, export, cell editing, live queries, history and a runbook](docs/demo/pgterm-demo.gif)
+
 - **Vim, not vim-like.** Modes, motions, operators, counts, dot-repeat,
   visual mode and a `space` leader with a which-key popup.
 - **Safe by default.** Every session starts read-only. Writes run in a
