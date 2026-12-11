@@ -1,8 +1,8 @@
-# pgterm: Architecture
+# Architecture
 
-How pgterm is put together, how decisions are made, and the files it writes.
+How pgterm is put together, how decisions are made, its templates and its docs.
 
-How decisions are made ([AGENTS.md](../AGENTS.md)): the simplest thing that
+How decisions are made ([AGENTS.md](../../AGENTS.md)): the simplest thing that
 fully works; grow in layers, each one working before the next; lean on
 established libraries; no compatibility layers, so a replaced path is removed
 (`password_command` was); decide for the long term.
@@ -21,7 +21,7 @@ established libraries; no compatibility layers, so a replaced path is removed
   run, log), `connect` (targets, passwords, SSH), `config`, `secret`
   (keyring), `workspace` (tabs), `library` (saved queries), `history`,
   `export`, `theme`, `tui`; and `templates/` at the root, the files pgterm
-  writes or prints ([configuration.md](configuration.md)).
+  writes or prints ([configuration](../reference/configuration.md)).
 - **Testing:** unit tests for every package; the database packages run
   against a real PostgreSQL (CI runs every version from 15 to 19, as does
   `make test-matrix` in containers); the statement splitter is fuzzed; the
@@ -32,7 +32,7 @@ established libraries; no compatibility layers, so a replaced path is removed
 - **One static binary** (`CGO_ENABLED=0`), stripped (`-s -w`) and built with
   `-trimpath`; `main.version` is stamped from the git tag, so
   `pgterm --version` names the exact build.
-- **Releases are made by GoReleaser** ([.goreleaser.yaml](../.goreleaser.yaml))
+- **Releases are made by GoReleaser** ([.goreleaser.yaml](../../.goreleaser.yaml))
   when a `v*` tag is pushed, and only after the full CI passes on that commit:
   Linux and macOS, amd64 and arm64, cross-compiled on one Linux runner (pure
   Go needs no macOS machine), plus `checksums.txt`. Archive names carry no
@@ -52,24 +52,32 @@ established libraries; no compatibility layers, so a replaced path is removed
   flag, so the script's install runs as is. A browser download needs
   `xattr -d com.apple.quarantine pgterm` once.
 
-## Files on disk
+## Templates: one source
 
-`<config>` is `$XDG_CONFIG_HOME/pgterm`, else `~/.config/pgterm`; `<state>`
-is `$XDG_STATE_HOME/pgterm`, else `~/.local/state/pgterm`. Folders pgterm
-creates are `0700`, files `0600`: history, exports and logs can hold
-sensitive data.
+The files pgterm writes or prints live as real files in
+[`templates/`](../../templates), embedded into the binary with `go:embed`,
+never as strings in the code:
 
-| Path | Holds |
+| File | Used for |
 |---|---|
-| `<config>/config.toml` | Settings and connections; never passwords |
-| `<config>/queries/*.sql` | Saved queries: plain SQL, usable by psql; the file name is the query's name |
-| `<config>/runbooks/*.sql` | Runbooks |
-| `<state>/tabs/<connection>.json` | Each connection's open tabs |
-| `<state>/history/<connection>.jsonl` | Every statement run, newest `history_size` kept; never results |
-| `<state>/runbooks/<file>-<time>.log` | One log per runbook run |
-| The system keyring (service `pgterm`) | Saved passwords, one per connection |
-| Exports (`:export`, `\copy … to`) | Where you name them; written to a temporary file and renamed; never replace a file unless `:export!` |
+| [`config.toml`](../../templates/config.toml) | Written on first run, printed by `pgterm --default-config`: every option at its default, commented out, explained |
+| [`config.example.toml`](../../templates/config.example.toml) | Printed by `pgterm --example-config`: SSL, an SSH tunnel, a read-only production connection |
+| [`runbook.sql`](../../templates/runbook.sql) | A new runbook (`ctrl+n` in the runbooks window, `:runbook name`), naming the current database |
 
+This is how kitty and Ghostty keep their defaults honest: the reference
+comes out of the program itself, so it matches the version you run. Two
+tests hold it in place: one walks the config types' `toml` tags and the
+theme's colour roles and fails if either config file leaves an option
+out, so a new option cannot ship undocumented; the other loads
+`config.example.toml` exactly as pgterm would.
+
+## Documentation
+
+`docs/guide` says how to use pgterm, task by task; `docs/reference` holds
+the complete key list and configuration; `docs/design` holds this page and
+[decisions](decisions.md), the research and trade-offs behind each part.
+The guide links to the reference instead of repeating it, and a test keeps
+[keybindings](../reference/keybindings.md) in step with the `?` window.
 
 ## References
 

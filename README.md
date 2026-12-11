@@ -98,12 +98,16 @@ Inside pgterm:
 
 ## Documentation
 
-How each part works, and why it is built that way:
-[keybindings](docs/keybindings.md) · [editor](docs/editor.md) ·
-[connections](docs/connections.md) · [safety](docs/safety.md) ·
-[results](docs/results.md) · [runbooks](docs/runbooks.md) ·
-[configuration](docs/configuration.md) · [architecture](docs/architecture.md) ·
-[all pages](docs/README.md)
+New to pgterm? Start with [getting started](docs/guide/getting-started.md).
+
+- **Guide:** [editing and tabs](docs/guide/editing.md) ·
+  [results](docs/guide/results.md) · [connections](docs/guide/connections.md) ·
+  [safety](docs/guide/safety.md) · [runbooks](docs/guide/runbooks.md) ·
+  [live queries](docs/guide/live-queries.md)
+- **Reference:** [keybindings](docs/reference/keybindings.md) ·
+  [configuration](docs/reference/configuration.md)
+- **Design:** [architecture](docs/design/architecture.md) ·
+  [decisions](docs/design/decisions.md)
 
 ## Requirements
 

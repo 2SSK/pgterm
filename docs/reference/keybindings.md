@@ -1,4 +1,4 @@
-# pgterm keybindings
+# Keybindings
 
 Every key pgterm binds. The same list, searchable, is inside pgterm: press
 `?`. A test checks that each key in that window is also in this file.
