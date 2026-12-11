@@ -19,6 +19,9 @@ builds:
 
 archives:
   - formats: [tar.gz]
+    # No version in the name: releases/latest/download/pgterm_linux_amd64.tar.gz
+    # always points at the newest build, so scripts/install.sh needs no API call.
+    name_template: "{{ .ProjectName }}_{{ .Os }}_{{ .Arch }}"
     files:
       - LICENSE
       - README.md
