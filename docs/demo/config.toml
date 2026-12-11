@@ -1,0 +1,6 @@
+# The config the README demo runs with (docs/demo/demo.tape).
+[main]
+default_connection = "shop"
+
+[connections.shop]
+url = "postgres://demo@127.0.0.1:55432/shop?sslmode=disable"
