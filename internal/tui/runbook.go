@@ -200,6 +200,9 @@ func (m *Model) runbookDone(msg runbookMsg) tea.Cmd {
 		switch r.Ended {
 		case runbook.Committed:
 			m.message = "Committed. Log: " + r.LogPath()
+			if msg.err != nil { // committed, but the log could not say so
+				m.message = "Committed. " + m.st.err.Render(errorText(msg.err)) + " · log: " + r.LogPath()
+			}
 		case runbook.RolledBack:
 			m.message = "Runbook ended. Nothing was saved. Log: " + r.LogPath()
 			if msg.err != nil {

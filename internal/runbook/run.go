@@ -47,6 +47,7 @@ type Run struct {
 	Done    []Done
 	Started time.Time
 	Ended   string // "" while running, else Committed, RolledBack or Unknown
+	logErr  error  // set when the log could not record something: the run goes no further
 	log     *Log
 	db      DB
 	now     func() time.Time
@@ -118,6 +119,9 @@ func (r *Run) Step(ctx context.Context, limit int) (db.Result, error) {
 	if i == len(r.Book.Steps) {
 		return db.Result{}, errors.New("every step is done: C commits, A aborts")
 	}
+	if err := r.forward(); err != nil {
+		return db.Result{}, err
+	}
 	if err := r.Book.unchanged(); err != nil {
 		return db.Result{}, err
 	}
@@ -135,14 +139,21 @@ func (r *Run) Step(ctx context.Context, limit int) (db.Result, error) {
 		if errors.As(err, &pgErr) {
 			state = pgErr.Code
 		}
-		_ = r.log.write(entry{Event: "step_error", N: n, Name: step.Name, SQLState: state, MS: ms(took)}, false)
+		lerr := r.record(entry{Event: "step_error", N: n, Name: step.Name, SQLState: state, MS: ms(took)})
 		if _, rerr := r.db.Batch(ctx, "ROLLBACK TO SAVEPOINT "+savepoint+"; RELEASE SAVEPOINT "+savepoint, 0); rerr != nil {
-			return db.Result{}, errors.Join(err, r.lost(ctx, rerr))
+			return db.Result{}, errors.Join(err, lerr, r.lost(ctx, rerr))
 		}
-		return db.Result{}, err
+		return db.Result{}, errors.Join(err, lerr)
+	}
+	// A step the log cannot record is taken back, so the database never
+	// holds a step the audit trail does not show.
+	if lerr := r.record(entry{Event: "step", N: n, Name: step.Name, Tag: res.Tag, MS: ms(took)}); lerr != nil {
+		if _, rerr := r.db.Batch(ctx, "ROLLBACK TO SAVEPOINT "+savepoint+"; RELEASE SAVEPOINT "+savepoint, 0); rerr != nil {
+			return db.Result{}, errors.Join(lerr, r.lost(ctx, rerr))
+		}
+		return db.Result{}, fmt.Errorf("%w; the step was undone", lerr)
 	}
 	r.Done = append(r.Done, Done{Tag: res.Tag, Elapsed: took})
-	_ = r.log.write(entry{Event: "step", N: n, Name: step.Name, Tag: res.Tag, MS: ms(took)}, false)
 	return res, nil
 }
 
@@ -173,18 +184,26 @@ func (r *Run) Undo(ctx context.Context) error {
 		return r.lost(ctx, err)
 	}
 	r.Done = r.Done[:n-1]
-	_ = r.log.write(entry{Event: "undo", N: n, Name: r.Book.Steps[n-1].Name}, false)
+	if err := r.record(entry{Event: "undo", N: n, Name: r.Book.Steps[n-1].Name}); err != nil {
+		return fmt.Errorf("the step was undone, but %w", err)
+	}
 	return nil
 }
 
-// Abort rolls everything back.
+// Abort rolls everything back. A ROLLBACK that fails while the server still
+// holds the transaction leaves the run open, so Abort can be tried again;
+// only a session with no transaction left is rolled back for certain.
 func (r *Run) Abort(ctx context.Context) error {
 	if err := r.active(); err != nil {
 		return err
 	}
-	err := r.db.Rollback(ctx)
-	r.end(RolledBack)
-	return err
+	if err := r.db.Rollback(ctx); err != nil {
+		if s := r.db.TxStatus(); s == db.TxIdle || s == db.TxLost {
+			return errors.Join(fmt.Errorf("%w; the session ended and nothing was saved", err), r.end(RolledBack))
+		}
+		return fmt.Errorf("rollback failed, the transaction is still open: %w; A tries again", err)
+	}
+	return r.end(RolledBack)
 }
 
 // Commit commits once every step is done. The intent is on disk before
@@ -197,9 +216,11 @@ func (r *Run) Commit(ctx context.Context) error {
 	if done, all := len(r.Done), len(r.Book.Steps); done < all {
 		return fmt.Errorf("only %d of %d steps done", done, all)
 	}
+	if err := r.forward(); err != nil {
+		return err
+	}
 	if r.db.TxStatus() == db.TxLost { // COMMIT was never sent: certain, not unknown
-		r.end(RolledBack)
-		return errors.New("the connection was lost before COMMIT: the server rolled back, nothing was saved")
+		return errors.Join(errors.New("the connection was lost before COMMIT: the server rolled back, nothing was saved"), r.end(RolledBack))
 	}
 	if err := r.log.write(entry{Event: "commit_intent", OpenMS: ms(r.now().Sub(r.Started))}, true); err != nil {
 		return err
@@ -208,25 +229,20 @@ func (r *Run) Commit(ctx context.Context) error {
 	var pgErr *pgconn.PgError
 	switch {
 	case err == nil && tag == "COMMIT":
-		r.end(Committed)
-		return nil
+		return r.end(Committed)
 	case err == nil:
-		r.end(RolledBack)
-		return fmt.Errorf("the server answered %s: nothing was saved", tag)
+		return errors.Join(fmt.Errorf("the server answered %s: nothing was saved", tag), r.end(RolledBack))
 	case errors.As(err, &pgErr):
-		r.end(RolledBack)
-		return fmt.Errorf("commit refused, nothing was saved: %w", err)
+		return errors.Join(fmt.Errorf("commit refused, nothing was saved: %w", err), r.end(RolledBack))
 	}
-	r.end(Unknown)
-	return fmt.Errorf("the connection was lost during COMMIT: whether it was saved is unknown; check the data: %w", err)
+	return errors.Join(fmt.Errorf("the connection was lost during COMMIT: whether it was saved is unknown; check the data: %w", err), r.end(Unknown))
 }
 
 // lost ends the run when an error left no transaction: the session ended
 // and the server rolled it back.
 func (r *Run) lost(_ context.Context, err error) error {
 	if s := r.db.TxStatus(); s == db.TxIdle || s == db.TxLost {
-		r.end(RolledBack)
-		return fmt.Errorf("%w; the session ended and nothing was saved", err)
+		return errors.Join(fmt.Errorf("%w; the session ended and nothing was saved", err), r.end(RolledBack))
 	}
 	return err
 }
@@ -238,10 +254,34 @@ func (r *Run) active() error {
 	return nil
 }
 
-func (r *Run) end(result string) {
+// forward refuses to run another step or commit once the log has failed:
+// the audit trail must show everything a committed run did.
+func (r *Run) forward() error {
+	if r.logErr != nil {
+		return fmt.Errorf("the runbook log could not be written (%v): nothing more can run; A aborts", r.logErr)
+	}
+	return nil
+}
+
+// record writes one line to the log; a failure stops the run going forward.
+func (r *Run) record(e entry) error {
+	if err := r.log.write(e, false); err != nil {
+		r.logErr = err
+		return fmt.Errorf("the runbook log could not record it: %w", err)
+	}
+	return nil
+}
+
+// end marks the run ended and closes its log. The result stands whatever
+// the log does; a log that cannot say so is reported.
+func (r *Run) end(result string) error {
 	r.Ended = result
-	_ = r.log.write(entry{Event: "end", Result: result}, true)
-	_ = r.log.close()
+	werr := r.log.write(entry{Event: "end", Result: result}, true)
+	cerr := r.log.close()
+	if err := errors.Join(werr, cerr); err != nil {
+		return fmt.Errorf("the log's end line could not be written: %w", err)
+	}
+	return nil
 }
 
 // unchanged refuses a file that changed on disk since it was parsed: the
