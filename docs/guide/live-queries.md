@@ -13,6 +13,10 @@ inside pgterm.
   runs or a transaction is open: when you need it most.
 - **Active sessions by default**; `tab` shows every process, idle ones and
   the server's own (autovacuum, checkpointer, …).
+- **Every column fits the window**, so nothing scrolls sideways. The query
+  gets the most room; on a narrow screen the less telling columns narrow
+  first. `hjkl` move between cells, and a value cut with `…` is whole
+  when you press `⏎`.
 
 | Key | Does |
 |---|---|
@@ -20,6 +24,8 @@ inside pgterm.
 | `K` | End the session (`pg_terminate_backend`); its transaction rolls back. Asks y/n |
 | `t` | Copy its query into a new tab, e.g. to `EXPLAIN` it |
 | `⏎` / `y` | View / copy the cell |
+| `x` | The whole process: every field and the full query |
+| `Y` | Copy its whole row: then `c` CSV or `j` JSON |
 | `/` | Filter rows by any text |
 | `esc` `q` | Close (the second connection closes too) |
 

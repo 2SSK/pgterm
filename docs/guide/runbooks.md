@@ -68,6 +68,14 @@ steps replace the editor.
 Nothing else runs while a runbook is open: its transaction is the
 session's.
 
+- **An abort whose `ROLLBACK` fails** while the server still holds the
+  transaction leaves the runbook open, and says so: press `A` again. It
+  ends as rolled back only when no transaction is left.
+- **If the log cannot be written** (a full disk, say), the run goes no
+  further: `n` and `C` are refused, `u` and `A` still work. A step the log
+  could not record is undone at once, so nothing that ran is missing from
+  the log.
+
 ## The log
 
 Every run writes a log to `~/.local/state/pgterm/runbooks` (`0600`): the

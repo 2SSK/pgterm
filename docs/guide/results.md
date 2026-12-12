@@ -11,6 +11,9 @@ Reading results, exporting them, `\copy`, and editing a cell.
 - The selected cell is always shown in full on the bottom line. `⏎` opens it
   in a window (JSON indented), `x` shows one row as fields, `y` copies it
   (OSC 52, so it works over SSH), `f` makes the results full size.
+- **`Y` copies the whole row**: then `c` for CSV with its header line, or
+  `j` for one JSON object, encoded exactly as `:export` writes them, so a
+  pasted row and an exported one agree.
 - **Results stop at `row_limit`** (1000) rows. The server stops sending, so
   a huge `SELECT` stays quick and memory stays flat; the footer says
   `first 1000 rows · more not loaded`, and `:all` runs it again in full.

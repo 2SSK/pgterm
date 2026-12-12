@@ -189,8 +189,7 @@ pgcli's kind of completion, built in, rather than a language server.
   thin `│`, so every row keeps its identity (usually an id) while you read
   columns further right; DataGrip and DBeaver let you pin columns by hand,
   pgterm pins the first one automatically. It is capped at 20 characters
-  while pinned so a wide first column cannot crowd out the rest. The live
-  queries sheet gets it too (the pid stays).
+  while pinned so a wide first column cannot crowd out the rest.
 - **Column widths come from the first 1000 rows**: measuring every cell of
   250,000 rows took 10.6 s and froze the screen; 1000 take 50 ms. A wider
   value further down is cut with `…` like any long value.
@@ -534,8 +533,14 @@ read, so a busy or in-transaction session cannot watch the server reliably.
   `:qa`). Signalling another role needs superuser or `pg_signal_backend`;
   the server's refusal is shown as is. Letters move and act in the sheet,
   so filtering is `/`, as in vim.
-- **`⏎` views a cell in full; `t` copies a query into a tab**, e.g. to
-  `EXPLAIN` it.
+- **Every column fits the window.** Scrolling sideways through twelve
+  columns to find a process's client or wait was slow, so the sheet never
+  scrolls: the query, the column people read, may take up to half the
+  line, and the others narrow when the line is short, least telling first
+  (application, wait, client, type, … state and pid last). `hjkl` still
+  move between cells, as in the results; `⏎` shows a cell in full, `x` the
+  whole process (every field and the full query), and `t` puts the query
+  in a tab, e.g. to `EXPLAIN` it.
 
 ### How it works
 
@@ -578,11 +583,11 @@ slowly. Three guards keep it correct:
 
 **Showing** (`activityRows`, `activityBox`). The rows are turned into a
 `db.Result` and drawn by the same sheet as query results (`styles.grid`),
-so moving, sideways scrolling, the cell window and copying behave the same.
+with widths fitted to the window (`activityWidths`), so nothing scrolls sideways.
 The Active page keeps processes that are `active` or `idle in transaction`;
 the All page keeps everything; `/` keeps rows containing the text in any
-column. The query column is widened to the rest of the line
-(`queryRoom`). The footer is replaced by
+column. `⏎` draws the cell with `cellBox`, as the results do, and `x`
+draws the process with `textBox`, the box underneath it. The footer is replaced by
 `N processes · live, every 2s · ● this pgterm · row r of n`, and this
 pgterm's own session is found by comparing pids with the main session
 (`db.PID`).

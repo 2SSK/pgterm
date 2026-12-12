@@ -93,10 +93,12 @@ A sheet of the server's processes, like the results: `pid`, `type` (backend type
 
 | Key | Does |
 |---|---|
-| `hjkl` / arrows, `0` `$`, `g` `G` | Move; wide rows scroll sideways |
+| `hjkl` / arrows, `0` `$`, `g` `G` | Move between cells. Every column fits the window, so nothing scrolls sideways; a value cut with `…` is whole in `⏎` |
 | `⏎` | View the cell in full (`j` `k` scroll, `y` copy, `esc` back) |
+| `x` | The whole process: every field and the full query (`y` copies the query) |
 | `t` | Copy the process's query into a new tab, e.g. to `EXPLAIN` it |
 | `y` | Copy the cell |
+| `Y` | Copy the process's row: then `c` CSV or `j` JSON |
 | `c` | Cancel its query (`pg_cancel_backend`); the session stays. Asks y/n |
 | `K` | End the session (`pg_terminate_backend`): its transaction rolls back. Asks y/n |
 | `/` | Filter rows by any text (`⏎` keeps it, `esc` clears it) |
