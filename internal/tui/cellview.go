@@ -51,7 +51,13 @@ func (st styles) cellBox(res db.Result, g gridCursor, width, height, top int) st
 		typ = res.Types[g.col]
 	}
 	text, null := st.prettyValue(v, typ)
+	title := st.header.Render(res.Columns[g.col]) + st.dim.Render(fmt.Sprintf(" %s · row %d", typ, g.row+1))
+	return st.textBox(title, text, null, width, height, top)
+}
 
+// textBox draws text wrapped in a bordered box that fits inside
+// width × height, scrolled to line top; j/k scroll, y copies.
+func (st styles) textBox(title, text string, null bool, width, height, top int) string {
 	inner := max(min(width-8, 100), 10)
 	lines := strings.Split(ansi.Wrap(text, inner, ""), "\n")
 	room := max(height-6, 1) // border, title, footer
@@ -62,7 +68,6 @@ func (st styles) cellBox(res db.Result, g gridCursor, width, height, top int) st
 		body = st.null.Render(body)
 	}
 
-	title := st.header.Render(res.Columns[g.col]) + st.dim.Render(fmt.Sprintf(" %s · row %d", typ, g.row+1))
 	more := ""
 	if len(lines) > room {
 		more = fmt.Sprintf("lines %d–%d of %d · j/k scroll · ", top+1, top+len(shown), len(lines))

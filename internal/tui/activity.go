@@ -44,11 +44,20 @@ type activityWindow struct {
 	busy      bool // a read or a signal is in flight on mon
 	gen       int  // ticks from an earlier opening are ignored
 	confirm   *signal
-	cellOpen  bool
-	cellTop   int
+	view      activityView // a window over the sheet: none, the cell or the process
+	viewTop   int          // first line of that window shown
 	err       string
 	updated   time.Time
 }
+
+// activityView is what is open over the sheet.
+type activityView int
+
+const (
+	viewNone    activityView = iota
+	viewCell                 // ⏎: the selected cell in full
+	viewProcess              // x: every field of the process and its full query
+)
 
 // signal is a cancel or terminate waiting for y/n.
 type signal struct {
@@ -94,7 +103,7 @@ func (m *Model) openActivity() tea.Cmd {
 	}
 	a := &m.act
 	a.gen++
-	a.open, a.busy, a.list, a.confirm, a.err, a.cellOpen = true, true, nil, nil, "", false
+	a.open, a.busy, a.list, a.confirm, a.err, a.view = true, true, nil, nil, "", viewNone
 	a.updated = time.Time{}
 	a.all, a.filtering, a.cur = false, false, gridCursor{}
 	a.filter.SetValue("")
@@ -108,7 +117,7 @@ func (m *Model) openActivity() tea.Cmd {
 
 func (m *Model) closeActivity() tea.Cmd {
 	a := &m.act
-	a.open, a.confirm, a.cellOpen, a.filtering = false, nil, false, false
+	a.open, a.confirm, a.view, a.filtering = false, nil, viewNone, false
 	a.gen++
 	a.filter.Blur()
 	mon := a.mon
@@ -227,22 +236,44 @@ func (m *Model) activityRows() {
 	}
 }
 
-// queryRoom sizes the sheet's columns and lets the query column, the one
-// people read, use the rest of the line after the columns before it, up to
-// its longest query. The columns after it scroll into view with l.
-func (m Model) queryRoom(width int) []int {
+// activityQuery is the query's column in the sheet.
+const activityQuery = 5
+
+// activityGiveWay is the order the other columns narrow in when the line
+// is short: what says least about what a process is doing first.
+var activityGiveWay = []int{9, 6, 10, 1, 8, 7, 11, 4, 3, 2, 0} // application, wait, client, type, database, user, connected, transaction, duration, state, pid
+
+// activityWidths fits every column into width, so nothing scrolls sideways.
+// The query, the column people read, gets what the others leave, up to its
+// longest; when that is too little, the other columns narrow, least telling
+// first. A value cut with … is whole in the ⏎ view of its cell.
+func (m Model) activityWidths(width int) []int {
 	res := m.act.res
 	w := m.st.colWidths(res)
-	const query = 5
-	before := gutterWidth(len(res.Rows))
-	for _, cw := range w[:query] {
-		before += cw + colGap
-	}
+	const queryMin, floor = 30, 6
 	longest := 0
 	for _, row := range res.Rows[:min(len(res.Rows), widthSample)] {
-		longest = max(longest, ansi.StringWidth(preview(string(row[query]))))
+		longest = max(longest, ansi.StringWidth(preview(string(row[activityQuery]))))
 	}
-	w[query] = max(w[query], min(longest, width-before))
+	room := width - gutterWidth(len(res.Rows)) - colGap*len(w)
+	others := func() int {
+		s := 0
+		for i, cw := range w {
+			if i != activityQuery {
+				s += cw
+			}
+		}
+		return s
+	}
+	// The query may take up to half the line from the others: enough to
+	// read most statements whole, while every other column stays readable.
+	want := min(max(longest, w[activityQuery]), max(queryMin, room/2))
+	for _, i := range activityGiveWay {
+		for room-others() < want && w[i] > floor {
+			w[i]--
+		}
+	}
+	w[activityQuery] = max(min(max(w[activityQuery], longest), room-others()), 1)
 	return w
 }
 
@@ -280,15 +311,18 @@ func (m *Model) activityKey(k tea.KeyPressMsg) tea.Cmd {
 			return m.sendSignal(c)
 		}
 		return nil
-	case a.cellOpen:
+	case a.view != viewNone:
 		switch key {
-		case "esc", "q", "enter":
-			a.cellOpen = false
+		case "esc", "q", "enter", "x":
+			a.view = viewNone
 		case "j", "down":
-			a.cellTop++
+			a.viewTop++
 		case "k", "up":
-			a.cellTop--
+			a.viewTop--
 		case "y":
+			if a.view == viewProcess {
+				return m.copyActivityQuery()
+			}
 			return m.copyActivityCell()
 		}
 		return nil
@@ -341,7 +375,11 @@ func (m *Model) activityKey(k tea.KeyPressMsg) tea.Cmd {
 		a.cur.row = max(rows-1, 0)
 	case "enter":
 		if _, ok := cellValue(a.res, a.cur); ok {
-			a.cellOpen, a.cellTop = true, 0
+			a.view, a.viewTop = viewCell, 0
+		}
+	case "x":
+		if a.cur.row < rows {
+			a.view, a.viewTop = viewProcess, 0
 		}
 	case "y":
 		return m.copyActivityCell()
@@ -379,12 +417,42 @@ func (m *Model) activityToTab(pid int) tea.Cmd {
 
 func (m *Model) copyActivityCell() tea.Cmd {
 	v, ok := cellValue(m.act.res, m.act.cur)
-	if !ok || v == nil {
+	if !ok || len(v) == 0 {
 		m.message = "The cell is empty: nothing to copy."
 		return nil
 	}
 	m.message = "Sent the cell to the terminal clipboard."
 	return tea.SetClipboard(string(v))
+}
+
+func (m *Model) copyActivityQuery() tea.Cmd {
+	a := m.act
+	if a.cur.row >= len(a.res.Rows) || len(a.res.Rows[a.cur.row][activityQuery]) == 0 {
+		m.message = "This process has no query to copy."
+		return nil
+	}
+	m.message = "Sent the query to the terminal clipboard."
+	return tea.SetClipboard(string(a.res.Rows[a.cur.row][activityQuery]))
+}
+
+// processText is the selected process in full: one line per field, then
+// the whole query, for the x view.
+func (m Model) processText() (title, text string) {
+	a := m.act
+	row := a.res.Rows[a.cur.row]
+	nameW := 0
+	for _, c := range activityColumns {
+		nameW = max(nameW, len(c))
+	}
+	var b strings.Builder
+	for i, c := range activityColumns {
+		if i == activityQuery || i == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "%s  %s\n", fit(c, nameW, false), row[i])
+	}
+	b.WriteString("\nquery\n" + string(row[activityQuery]))
+	return m.st.header.Render("pid " + string(row[0])), b.String()
 }
 
 // sendSignal cancels a query or ends a session, then reads the list again.
@@ -418,7 +486,7 @@ func (m *Model) sendSignal(s signal) tea.Cmd {
 	}
 }
 
-const activityKeys = "⏎ view · t to a tab · c cancel query · K end session · / filter · tab %s · esc close"
+const activityKeys = "⏎ view · x process · y copy · t to a tab · c cancel query · K end session · / filter · tab %s · esc close"
 
 // activityBox draws the window: the sheet in a frame, the question or an
 // error in the bottom border. It returns where the filter's cursor goes,
@@ -447,7 +515,7 @@ func (m Model) activityBox() (box string, cx, cy int) {
 		}
 		body = []string{m.st.dim.Render(empty)}
 	default:
-		widths := m.queryRoom(inner)
+		widths := m.activityWidths(inner)
 		cur := fitCursor(a.cur, len(a.res.Rows), widths, inner, h-2)
 		status := fmt.Sprintf(" %d processes · live, every %ds · ● this pgterm", len(a.res.Rows), int(activityRefresh.Seconds()))
 		if len(a.res.Rows) > 0 {

@@ -1513,8 +1513,12 @@ func (m Model) View() tea.View {
 	}
 	if m.act.open {
 		overlay(m.activityBox())
-		if m.act.cellOpen {
-			overlay(m.st.cellBox(m.act.res, m.act.cur, m.width, m.height, m.act.cellTop), -1, 0)
+		switch m.act.view {
+		case viewCell:
+			overlay(m.st.cellBox(m.act.res, m.act.cur, m.width, m.height, m.act.viewTop), -1, 0)
+		case viewProcess:
+			title, text := m.processText()
+			overlay(m.st.textBox(title, text, false, m.width, m.height, m.act.viewTop), -1, 0)
 		}
 	}
 	if m.ask != nil {

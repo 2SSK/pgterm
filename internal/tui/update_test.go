@@ -2551,7 +2551,7 @@ func TestActivityWindow(t *testing.T) {
 		{PID: 55, Type: "checkpointer", Age: 48 * time.Hour},
 	}}
 	m, _ := switchModel(t, &fakeSwitcher{monitor: mon})
-	m, _ = update(t, m, tea.WindowSizeMsg{Width: 200, Height: 40})
+	m, _ = update(t, m, tea.WindowSizeMsg{Width: 240, Height: 40}) // the widest window: every value whole
 	m, cmd := update(t, m, char(' '), char('a'))
 	if !m.act.open {
 		t.Fatal("space a opens live queries")
@@ -2560,7 +2560,7 @@ func TestActivityWindow(t *testing.T) {
 	box := func(m Model) string { b, _, _ := m.activityBox(); return ansi.Strip(b) }
 	b := box(m)
 	for _, want := range []string{"Active ─ All processes", "pid", "type", "duration", "transaction", "query",
-		"client backend", "idle in transaction", "update orders set status = 'paid' where id = 7", "3m20s",
+		"client backend", "idle in transaction", "update orders set status = 'paid' where id = 7", "3m20s", "connected",
 		"4242 ●", "2 processes · live, every 2s · ● this pgterm · row 1 of 2", "c cancel query · K end session"} {
 		if !strings.Contains(b, want) {
 			t.Errorf("window lacks %q:\n%s", want, b)
@@ -2595,7 +2595,7 @@ func TestActivityWindow(t *testing.T) {
 	})
 	t.Run("enter opens the cell; t copies the query into a tab", func(t *testing.T) {
 		m, _ := update(t, m, char('$'), enter)
-		if !m.act.cellOpen {
+		if m.act.view != viewCell {
 			t.Fatal("enter opens the cell")
 		}
 		m, _ = update(t, m, esc, char('t'))
