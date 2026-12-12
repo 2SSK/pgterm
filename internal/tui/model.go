@@ -1118,6 +1118,26 @@ func (m *Model) layout() {
 		}
 		t.grid = fitCursor(t.grid, len(t.result.Rows), t.widths, m.width, out)
 	}
+	m.sizeInputs()
+}
+
+// sizeInputs gives the open windows' text fields the width they are drawn
+// at. bubbles scrolls a field only within the width it was given, so a field
+// drawn narrower than it knows lets a long value, and the cursor, run out of
+// the window.
+func (m *Model) sizeInputs() {
+	if f := m.win.form; f != nil {
+		w := formInputWidth(m.width, m.height)
+		for i := range f.fields {
+			f.fields[i].SetWidth(w)
+		}
+	}
+	if a := m.ask; a != nil {
+		a.input.SetWidth(askInputWidth(m.width))
+	}
+	if c := m.cedit; c != nil {
+		c.input.SetWidth(cellInputWidth(m.width))
+	}
 }
 
 // format lays out the selection, or the statement under the cursor, in

@@ -272,13 +272,16 @@ func (m *Model) checkEdit(sql string, res db.Result) {
 	}
 }
 
+func cellEditWidth(width int) int { return min(max(width*60/100, 50), width) }
+
+// cellInputWidth is how wide the edit window's field is drawn.
+func cellInputWidth(width int) int { return max(cellEditWidth(width)-6, 10) }
+
 // cellEditBox draws the edit window and where its cursor goes.
 func (m Model) cellEditBox() (box string, cx, cy int) {
 	c := m.cedit
-	w := min(max(m.width*60/100, 50), m.width)
-	in := c.input
-	in.SetWidth(max(w-6, 10))
-	value := in.View()
+	w := cellEditWidth(m.width)
+	value := c.input.View()
 	if c.null {
 		value = m.st.null.Render(m.st.nullText) + m.st.dim.Render("  (type to replace)")
 	}

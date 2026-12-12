@@ -91,11 +91,18 @@ func (m *Model) askPaste(msg tea.PasteMsg) tea.Cmd {
 	return cmd
 }
 
+const askLabelW = 10
+
+func askWidth(width int) int { return min(64, width) }
+
+// askInputWidth is how wide the password field is drawn.
+func askInputWidth(width int) int { return max(askWidth(width)-4-askLabelW-2, 10) }
+
 // askBox draws the small password window and where its cursor goes.
 func (m Model) askBox() (box string, cx, cy int) {
 	a := m.ask
-	w := min(64, m.width)
-	const labelW = 10
+	w := askWidth(m.width)
+	const labelW = askLabelW
 	title := "Password for " + a.target
 	lines := []string{""}
 	if a.retry {
@@ -108,9 +115,7 @@ func (m Model) askBox() (box string, cx, cy int) {
 	if a.onSave {
 		label = m.st.dim.Render(fit("password", labelW, false))
 	}
-	in := a.input
-	in.SetWidth(max(w-4-labelW-2, 10))
-	lines = append(lines, label+" "+in.View())
+	lines = append(lines, label+" "+a.input.View())
 	if a.saveAs != "" {
 		box := "[ ]"
 		if a.save {

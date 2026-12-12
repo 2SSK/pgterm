@@ -396,14 +396,22 @@ func (f *connForm) sectionSummary(s int) string {
 	return "off"
 }
 
+// formLabelW is the form's label column.
+const formLabelW = 14
+
+// formInputWidth is how wide the form's fields are drawn.
+func formInputWidth(width, height int) int {
+	w, _ := pickerSize(width, height)
+	return max(w-4-formLabelW-2, 10) // one column for the cursor at the end
+}
+
 func (m Model) formBox(f *connForm) (box string, cx, cy int) {
 	w, h := pickerSize(m.width, m.height)
-	iw := w - 4
 	title := "New connection"
 	if f.old != "" {
 		title = "Edit " + f.old
 	}
-	const labelW = 14
+	const labelW = formLabelW
 	lines := []string{""}
 	cursorLine := -1
 	for n, r := range f.rows() {
@@ -448,9 +456,7 @@ func (m Model) formBox(f *connForm) (box string, cx, cy int) {
 		} else {
 			label = m.st.dim.Render(label)
 		}
-		ti := f.fields[r.field]
-		ti.SetWidth(max(iw-labelW-2, 10)) // one column for the cursor at the end
-		lines = append(lines, label+" "+ti.View())
+		lines = append(lines, label+" "+f.fields[r.field].View())
 	}
 	lines = append(lines, "",
 		m.st.dim.Render("Paste a postgres:// URL into host to fill everything."),
