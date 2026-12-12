@@ -165,6 +165,7 @@ Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the passwor
 | `e` | Edit the cell: writes an `UPDATE` into the **edits** tab for you to read and run (see below) |
 | `x` | Record view: one row at a time (`j` `k` previous / next row) |
 | `y` | Copy the cell to the clipboard (OSC 52) |
+| `Y` | Copy the row: then `c` for CSV (with its header line) or `j` for JSON (one object), encoded as `:export` writes them; any other key cancels |
 | `f` | Full-size results |
 
 The bottom line always shows the selected cell in full.

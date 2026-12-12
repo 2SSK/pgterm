@@ -75,3 +75,36 @@ func TestFormatFor(t *testing.T) {
 		t.Errorf("an unknown extension names the known ones: %v", err)
 	}
 }
+
+// TestRow: one row to paste, encoded exactly as a file would be: CSV with its
+// header line, JSON as one object.
+func TestRow(t *testing.T) {
+	t.Run("csv", func(t *testing.T) {
+		want := "id,name,note,amount,ok,meta,id\n" +
+			"2,\"line\nbreak | pipe\",\"\",,f,,8\n"
+		got, err := Row(CSV, res, 1)
+		if err != nil || got != want {
+			t.Errorf("got %q, %v\nwant %q", got, err, want)
+		}
+	})
+	t.Run("json", func(t *testing.T) {
+		want := "{\n" +
+			"  \"id\": 1,\n" +
+			"  \"name\": \"Ana, \\\"A\\\"\",\n" +
+			"  \"note\": null,\n" +
+			"  \"amount\": 10.50,\n" +
+			"  \"ok\": true,\n" +
+			"  \"meta\": {\"a\": 1},\n" +
+			"  \"id_2\": 7\n" +
+			"}\n"
+		got, err := Row(JSON, res, 0)
+		if err != nil || got != want {
+			t.Errorf("got\n%s\nwant\n%s", got, want)
+		}
+	})
+	t.Run("no such row", func(t *testing.T) {
+		if _, err := Row(CSV, res, 5); err == nil {
+			t.Error("a row out of range must be refused")
+		}
+	})
+}

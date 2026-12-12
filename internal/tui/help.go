@@ -44,6 +44,7 @@ var bindings = []binding{
 	{"Results", "e", "Edit the cell", "Writes an UPDATE into the edits tab, never runs it: read it, :rw, ⏎, then :commit. Only when the result proves the row: one table, its whole primary key in the result. ctrl+n in the edit box sets NULL. On a jsonb cell, pick one key first: it is changed with jsonb_set (ctrl+x removes it), so other keys changed meanwhile are kept."},
 	{"Results", "x", "Record view", ""},
 	{"Results", "y", "Copy the cell", "To the terminal clipboard (OSC 52)."},
+	{"Results", "Y", "Copy the row", "Then c for CSV (with its header line) or j for JSON (one object), encoded as :export writes them. Also in live queries."},
 	{"Results", "f", "Full-size results", ""},
 
 	{"Editor", "i a o", "Insert", "Also I A O. esc, or insert_escape such as jk, returns to normal. In insert mode ctrl+w deletes the word before the cursor, ctrl+u to the line's start."},

@@ -321,7 +321,7 @@ func (st styles) footer(res db.Result, c gridCursor, v gridView) string {
 		if rows > 0 {
 			left += fmt.Sprintf(" · row %d of %d", c.row+1, rows)
 		}
-		right = "⏎ view  x record  y copy  f full  esc editor "
+		right = "⏎ view  x record  y copy  Y row  f full  esc editor "
 	}
 	room := v.width - ansi.StringWidth(left)
 	if ansi.StringWidth(right) > room {

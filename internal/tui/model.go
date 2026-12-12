@@ -172,6 +172,7 @@ type Model struct {
 	compHidden int             // ctrl+e hid the list for the word starting here; -1 none
 	ddlPending bool            // a statement changed the catalog; reload when it is visible
 	cedit      *cellEdit       // the edit window, when open
+	rowCopy    *rowCopy        // Y asked CSV or JSON; the next key answers
 	jpick      *jsonPicker     // which place of a jsonb value to edit
 	hist       recorder        // nil: history is off
 	hentries   []history.Entry // what the history window lists
@@ -537,6 +538,9 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.cmdActive {
 		return m.cmdKey(k)
+	}
+	if m.rowCopy != nil {
+		return m.rowCopyKey(k.String())
 	}
 	if m.ask != nil {
 		return m.askKey(k)
@@ -1072,6 +1076,8 @@ func (m *Model) outputKey(key string) tea.Cmd {
 		m.record = !m.record
 	case "y":
 		return m.copyCell()
+	case "Y":
+		m.askRowCopy(m.tab().result, g.row)
 	case "j", "down":
 		g.row++
 	case "k", "up":
@@ -1306,7 +1312,7 @@ func (m Model) hint() string {
 	case m.rb != nil && m.focus == paneEditor:
 		return "n next step · u undo the last · C commit · A abort · ctrl+j results · ctrl+c cancels a step"
 	case m.focus == paneOutput:
-		return "arrows/hjkl move · ⏎ view · x record · y copy · f full · esc editor"
+		return "arrows/hjkl move · ⏎ view · x record · y copy · Y copy row · f full · esc editor"
 	case mode == editor.Insert:
 		return "esc normal · " + run + " run"
 	case mode == editor.Normal:

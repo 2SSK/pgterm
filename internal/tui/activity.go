@@ -383,6 +383,8 @@ func (m *Model) activityKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 	case "y":
 		return m.copyActivityCell()
+	case "Y":
+		m.askRowCopy(m.activityRow(), 0)
 	case "t":
 		return m.activityToTab(pid)
 	case "c", "K":
@@ -433,6 +435,19 @@ func (m *Model) copyActivityQuery() tea.Cmd {
 	}
 	m.message = "Sent the query to the terminal clipboard."
 	return tea.SetClipboard(string(a.res.Rows[a.cur.row][activityQuery]))
+}
+
+// activityRow is the selected process as a one-row result to copy, its
+// pid without the ● that marks this pgterm.
+func (m Model) activityRow() db.Result {
+	a := m.act
+	res := db.Result{Columns: a.res.Columns, Types: a.res.Types}
+	if a.cur.row < len(a.res.Rows) {
+		row := append([][]byte{}, a.res.Rows[a.cur.row]...)
+		row[0] = []byte(strings.TrimSuffix(string(row[0]), " ●"))
+		res.Rows = [][][]byte{row}
+	}
+	return res
 }
 
 // processText is the selected process in full: one line per field, then
@@ -486,7 +501,7 @@ func (m *Model) sendSignal(s signal) tea.Cmd {
 	}
 }
 
-const activityKeys = "⏎ view · x process · y copy · t to a tab · c cancel query · K end session · / filter · tab %s · esc close"
+const activityKeys = "⏎ view · x process · y copy · Y copy row · t to a tab · c cancel query · K end session · / filter · tab %s · esc close"
 
 // activityBox draws the window: the sheet in a frame, the question or an
 // error in the bottom border. It returns where the filter's cursor goes,

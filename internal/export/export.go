@@ -6,6 +6,7 @@ package export
 import (
 	"bufio"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -97,26 +98,54 @@ func writeJSON(w *bufio.Writer, res db.Result) {
 	keys := uniqueKeys(res.Columns)
 	_, _ = w.WriteString("[\n")
 	for r, row := range res.Rows {
-		_, _ = w.WriteString("  {")
-		for i, key := range keys {
-			if i > 0 {
-				_ = w.WriteByte(',')
-			}
-			k, _ := json.Marshal(key)
-			_, _ = w.WriteString("\n    " + string(k) + ": ")
-			var v []byte
-			if i < len(row) {
-				v = row[i]
-			}
-			_, _ = w.WriteString(jsonValue(v, typeOf(res, i)))
-		}
-		_, _ = w.WriteString("\n  }")
+		_, _ = w.WriteString("  ")
+		writeObject(w, res, keys, row, "  ")
 		if r < len(res.Rows)-1 {
 			_ = w.WriteByte(',')
 		}
 		_ = w.WriteByte('\n')
 	}
 	_, _ = w.WriteString("]\n")
+}
+
+// writeObject writes one row as a JSON object, its lines indented by indent.
+func writeObject(w *bufio.Writer, res db.Result, keys []string, row [][]byte, indent string) {
+	_ = w.WriteByte('{')
+	for i, key := range keys {
+		if i > 0 {
+			_ = w.WriteByte(',')
+		}
+		k, _ := json.Marshal(key)
+		_, _ = w.WriteString("\n" + indent + "  " + string(k) + ": ")
+		var v []byte
+		if i < len(row) {
+			v = row[i]
+		}
+		_, _ = w.WriteString(jsonValue(v, typeOf(res, i)))
+	}
+	_, _ = w.WriteString("\n" + indent + "}")
+}
+
+// Row is row i of res as text to paste: CSV with its header line, or one
+// JSON object. It is encoded as a file is, so a copied row and an exported
+// one agree.
+func Row(f Format, res db.Result, i int) (string, error) {
+	if i < 0 || i >= len(res.Rows) {
+		return "", fmt.Errorf("no row %d", i+1)
+	}
+	var b strings.Builder
+	w := bufio.NewWriter(&b)
+	switch f {
+	case CSV:
+		writeCSV(w, db.Result{Columns: res.Columns, Types: res.Types, Rows: res.Rows[i : i+1]})
+	case JSON:
+		writeObject(w, res, uniqueKeys(res.Columns), res.Rows[i], "")
+		_ = w.WriteByte('\n')
+	default:
+		return "", errors.New("a row copies as CSV or JSON")
+	}
+	err := w.Flush()
+	return b.String(), err
 }
 
 func typeOf(res db.Result, i int) string {
