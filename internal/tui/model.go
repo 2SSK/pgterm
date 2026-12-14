@@ -653,8 +653,14 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	case editor.Format:
 		m.format()
 	case editor.Yanked:
+		// A yank also goes to the terminal clipboard (OSC 52), as with
+		// Neovim's clipboard=unnamedplus, so SQL can be pasted elsewhere.
+		// Deletes and changes stay in the editor's register.
 		id, seq := t.id, t.ed.FlashSeq()
-		return tea.Tick(flashTime, func(time.Time) tea.Msg { return flashEndMsg{tab: id, seq: seq} })
+		return tea.Batch(
+			tea.Tick(flashTime, func(time.Time) tea.Msg { return flashEndMsg{tab: id, seq: seq} }),
+			tea.SetClipboard(t.ed.Register()),
+		)
 	}
 	return nil
 }

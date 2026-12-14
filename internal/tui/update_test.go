@@ -626,9 +626,15 @@ func TestYankFlashEnds(t *testing.T) {
 	if cmd == nil {
 		t.Fatal("a yank must schedule the end of its flash")
 	}
-	msg, ok := cmd().(flashEndMsg)
-	if !ok {
-		t.Fatalf("got %T, want flashEndMsg", cmd())
+	var msg flashEndMsg
+	found := false
+	for _, c := range cmd().(tea.BatchMsg) { // the flash's end, and the clipboard
+		if fm, ok := c().(flashEndMsg); ok {
+			msg, found = fm, true
+		}
+	}
+	if !found {
+		t.Fatal("a yank must schedule the end of its flash")
 	}
 	flashing := m.tab().ed.View(editor.Highlight{})
 	m, _ = update(t, m, msg)

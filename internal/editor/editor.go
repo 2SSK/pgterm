@@ -54,6 +54,10 @@ type register struct {
 	linewise bool
 }
 
+// Register is the text of the unnamed register, as the last yank, delete
+// or change left it.
+func (e *Editor) Register() string { return e.vim.reg.text }
+
 type Editor struct {
 	buf    buffer
 	cur    pos

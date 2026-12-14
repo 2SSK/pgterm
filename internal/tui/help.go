@@ -50,7 +50,7 @@ var bindings = []binding{
 	{"Editor", "i a o", "Insert", "Also I A O. esc, or insert_escape such as jk, returns to normal. In insert mode ctrl+w deletes the word before the cursor, ctrl+u to the line's start."},
 	{"Editor", "ctrl+space", "Completion", "Opens by itself as you type a word or after a dot in insert mode (ctrl+space opens it on nothing): tables after FROM and JOIN, columns of the statement's tables after SELECT, WHERE, ON, SET, a table's columns after its alias and a dot, a schema's tables after schema-dot, keywords elsewhere. ctrl+j/ctrl+k move, ⏎ or tab accepts, ctrl+e hides it for that word. The catalog is read on a second session, again after DDL is committed."},
 	{"Editor", "v V", "Select characters / lines", ""},
-	{"Editor", "d c y", "Delete, change, yank", "With a motion or text object: dw, ci(, yy, 2d3w."},
+	{"Editor", "d c y", "Delete, change, yank", "With a motion or text object: dw, ci(, yy, 2d3w. A yank also goes to the terminal clipboard (OSC 52), so SQL pastes anywhere; deletes and changes do not."},
 	{"Editor", "p P", "Paste after / before", ""},
 	{"Editor", "u .", "Undo / repeat", ""},
 	{"Editor", "w b e", "Word motions", "Also W B E 0 ^ $ gg G f t F T ; , with counts."},
