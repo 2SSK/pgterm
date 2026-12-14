@@ -34,7 +34,9 @@ embedding vim. pgterm does the same, smaller.
 | `view.go` | Drawing: line numbers (absolute or relative), cursor line, selection, the statement highlight and syntax tokens |
 
 **The grammar** is vi's: `[count] operator [count] motion-or-object`, where
-the operators are `d` (delete), `c` (change), `y` (yank). `dw`, `c2w`,
+the operators are `d` (delete), `c` (change), `y` (yank; a yank is also
+sent to the terminal clipboard with OSC 52, deletes are not, so `dd` never
+replaces what was copied). `dw`, `c2w`,
 `2d3w` (counts multiply: six words), `ci(`, and doubling an operator means
 the whole line (`dd`, `cc`, `yy`). Everything else is a short command built on
 the same pieces: `x` is `dl`, `D` is `d$`, `C` is `c$`, `s` is `cl`, `S` is

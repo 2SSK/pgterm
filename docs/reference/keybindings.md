@@ -201,7 +201,7 @@ Normal mode is where keys are commands; insert mode is where they type.
 | `esc` | Back to normal mode; `insert_escape` in config.toml adds a two-key escape such as `jk` |
 | `ctrl+w ctrl+u` | In insert mode: delete the word before the cursor / everything before it on the line |
 | `v V` | Select characters / lines; then `d` `c` `y`, a run key, or `space w` to save it |
-| `d c y` | Delete, change, yank, with a motion or text object: `dw`, `ci(`, `yy`, `2d3w` |
+| `d c y` | Delete, change, yank, with a motion or text object: `dw`, `ci(`, `yy`, `2d3w`. A yank (`yy`, `y{motion}`, `Y`, `y` in visual mode) also goes to the terminal clipboard (OSC 52); deletes and changes do not |
 | `p P` | Paste after / before |
 | `u .` | Undo / repeat the last change |
 | `w b e` | Word motions (also `W` `B` `E`) |

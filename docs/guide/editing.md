@@ -9,6 +9,13 @@ The editor is vim: normal mode for commands, insert mode for typing,
 `.` to repeat and `u` to undo. `insert_escape = "jk"` in the config adds a
 two-key escape.
 
+**Yanks reach your clipboard.** `yy`, `y{motion}`, `Y` and `y` in visual
+mode also copy to the terminal clipboard (OSC 52, so it works over SSH),
+the way Neovim's `clipboard=unnamedplus` does: paste the query anywhere.
+Deletes and changes stay in the editor's register, so `dd` never replaces
+what you copied. `p` pastes the register inside pgterm; to paste from the
+clipboard, use your terminal's paste (`ctrl+shift+v`) in insert mode.
+
 Not there on purpose: registers other than the unnamed one, marks, macros,
 ex ranges, search (`/`) and redo (`ctrl+r` runs). Every key is in
 [keybindings](../reference/keybindings.md#editor-vim).
