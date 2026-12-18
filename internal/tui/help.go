@@ -17,6 +17,7 @@ var bindings = []binding{
 	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
 	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},
 	{"Run", ":export f.csv", "Export the result shown", "Also .json, .md and .xlsx. Writes the rows in the grid, as shown: a result cut at row_limit is exported cut, and the message says so. Never replaces a file; :export! does. Files are private (0600)."},
+	{"Run", ":yank", "Copy the result shown", "To the terminal clipboard (OSC 52) as CSV; :yank json and :yank md pick the format, encoded as :export writes it. A result cut at row_limit is copied cut, and the message says so: :all first for every row."},
 	{"Run", `\copy`, "Stream rows to or from a file", `As in psql. \copy (select …) to 'out.csv' csv header streams every row into the file (never replaces one). \copy table from 'in.csv' csv header loads a file: refused in READ; in WRITE it runs in a transaction, so :commit keeps it and :rollback undoes it. Neither holds the rows in memory; ctrl+c cancels.`},
 
 	{"Session", "space m", "Toggle READ / WRITE", "Also :rw (allow writes) and :ro (read-only). Every session starts READ: the server refuses writes. Only with no transaction open. A connection marked read-only (READ ONLY in the bar) refuses."},

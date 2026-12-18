@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -48,4 +49,33 @@ func (m *Model) rowCopyKey(key string) tea.Cmd {
 	}
 	m.message = fmt.Sprintf("Sent row %d as %s to the terminal clipboard.", rc.row+1, name)
 	return tea.SetClipboard(text)
+}
+
+// yankResult is :yank [csv|json|md]: the result shown goes to the terminal
+// clipboard, encoded as :export writes it. A cut result is copied cut, and
+// the message says so.
+func (m *Model) yankResult(arg string) tea.Cmd {
+	formats := map[string]export.Format{"": export.CSV, "csv": export.CSV, "json": export.JSON, "md": export.Markdown}
+	format, ok := formats[strings.ToLower(arg)]
+	res := m.tab().result
+	switch {
+	case !ok:
+		m.message = m.st.err.Render(":yank copies the result as csv, json or md: :yank json")
+		return nil
+	case len(res.Columns) == 0:
+		m.message = m.st.err.Render("Nothing to copy: run a query that returns rows first.")
+		return nil
+	}
+	var b strings.Builder
+	if _, err := export.Write(&b, format, res); err != nil {
+		m.message = m.st.err.Render(err.Error())
+		return nil
+	}
+	if res.More {
+		m.message = m.st.warn.Render(fmt.Sprintf("Sent the first %d rows to the terminal clipboard: the result was cut at row_limit.", len(res.Rows))) +
+			" Every row: :all, then :yank"
+	} else {
+		m.message = fmt.Sprintf("Sent %d rows to the terminal clipboard.", len(res.Rows))
+	}
+	return tea.SetClipboard(b.String())
 }

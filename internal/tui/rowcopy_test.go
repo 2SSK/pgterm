@@ -85,3 +85,49 @@ func TestCopyActivityRow(t *testing.T) {
 		t.Error("the copy keeps the window open")
 	}
 }
+
+// TestYankResult: :yank sends the whole result shown to the clipboard,
+// encoded as :export writes it; CSV unless a format is named.
+func TestYankResult(t *testing.T) {
+	f := &fakeDB{result: db.Result{Columns: []string{"id", "name"}, Types: []string{"int8", "text"},
+		Rows: [][][]byte{{[]byte("1"), []byte("a")}, {[]byte("2"), nil}}}}
+	m := withSQL(f, "select id, name from t")
+	m, cmd := update(t, m, ctrlR)
+	m, _ = update(t, m, done(t, cmd))
+
+	for _, c := range []struct{ line, want string }{
+		{"yank", "id,name\n1,a\n2,\n"},
+		{"yank csv", "id,name\n1,a\n2,\n"},
+		{"yank json", "\"id\": 1,"},
+		{"yank md", "| id | name |"},
+	} {
+		m, cmd := ex(t, m, c.line)
+		if got := clipboard(t, cmd); !strings.Contains(got, c.want) {
+			t.Errorf(":%s copied %q, want %q", c.line, got, c.want)
+		}
+		if !strings.Contains(m.message, "2 rows") {
+			t.Errorf(":%s message = %q", c.line, m.message)
+		}
+	}
+
+	m, cmd = ex(t, m, "yank xlsx")
+	if cmd != nil || !strings.Contains(m.message, "csv, json or md") {
+		t.Errorf("unknown format: %q", m.message)
+	}
+
+	t.Run("a cut result says so", func(t *testing.T) {
+		m := m
+		m.tab().result.More = true
+		m, _ = ex(t, m, "yank")
+		if !strings.Contains(m.message, "first 2 rows") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+	t.Run("nothing to copy", func(t *testing.T) {
+		m := withSQL(&fakeDB{}, "")
+		m, cmd := ex(t, m, "yank")
+		if cmd != nil || !strings.Contains(m.message, "Nothing to copy") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
+}

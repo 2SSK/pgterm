@@ -867,6 +867,8 @@ func (m *Model) execute(line string) tea.Cmd {
 		return m.runLimit(0)
 	case "export", "export!":
 		return m.exportResult(arg, name == "export!")
+	case "yank":
+		return m.yankResult(arg)
 	case "ws", "ws!":
 		return m.saveStatement(arg, name == "ws!")
 	case "fmt", "format":

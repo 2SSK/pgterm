@@ -48,6 +48,7 @@ a box lists what can follow, as which-key does; `esc` cancels.
 | `\dt \d name` | psql meta-commands: `\l`, `\d [name]`, `\dt`, `\dv`, `\dm`, `\di`, `\ds`, `\dn`, `\df`, `\du`, with psql patterns (`\dt public.ord*`) |
 | `\x` | Toggle the record view: one row at a time, one column per line |
 | `:export f.csv` | Write the result shown to a file: `.csv`, `.json`, `.md` or `.xlsx`. A result cut at the row limit is exported cut, and the message says so. Never replaces a file: `:export!` does |
+| `:yank` | Copy the result shown to the terminal clipboard (OSC 52) as CSV; `:yank json` and `:yank md` pick the format, encoded as `:export` writes it. A result cut at the row limit is copied cut, and the message says so |
 | `\copy` | As in psql. `\copy (select …) to 'out.csv' csv header`: the server streams every row into a file on this machine (never replaces a file). `\copy table from 'in.csv' csv header`: loads a file into a table; refused in READ, and in WRITE it runs inside a transaction, so `:commit` keeps it and `:rollback` undoes it. `ctrl+c` cancels either |
 
 ## Session and connections
@@ -244,6 +245,7 @@ Text objects, after `d` `c` `y` `gc` or in visual mode: `iw` `aw` `iW` `aW`,
 | `:commit` `:rollback` | End the transaction |
 | `:all` | Run without the row limit |
 | `:export file` `:export!` | Export the result shown |
+| `:yank` `:yank json` `:yank md` | Copy the result shown to the clipboard |
 | `:fmt` | Format the statement |
 | `:tabnew` `:tabname` `:tabc` `:tabn` `:tabp` `:tabo` | Tabs |
 | `:conn` `:queries` `:history` `:activity` `:help` | Windows |
