@@ -38,6 +38,10 @@ func keys(t *testing.T, e *Editor, in string) Action {
 				k = tea.KeyPressMsg{Code: 'w', Mod: tea.ModCtrl}
 			case "c-u":
 				k = tea.KeyPressMsg{Code: 'u', Mod: tea.ModCtrl}
+			case "c-e":
+				k = tea.KeyPressMsg{Code: 'e', Mod: tea.ModCtrl}
+			case "c-y":
+				k = tea.KeyPressMsg{Code: 'y', Mod: tea.ModCtrl}
 			default:
 				t.Fatalf("unknown key <%s>", name)
 			}

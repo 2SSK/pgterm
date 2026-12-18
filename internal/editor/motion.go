@@ -1,6 +1,9 @@
 package editor
 
-import "unicode"
+import (
+	"strings"
+	"unicode"
+)
 
 // motionKind decides how an operator treats the range a motion covers
 // (vim :help exclusive, :help linewise).
@@ -190,8 +193,38 @@ func (b *buffer) textObject(around bool, obj rune, p pos) (span, bool) {
 		return b.bracketObject(around, '{', '}', p)
 	case '<', '>':
 		return b.bracketObject(around, '<', '>', p)
+	case 'p':
+		return b.paragraphObject(around, p), true
 	}
 	return span{}, false
+}
+
+// paragraphObject is ip or ap, linewise: the run of non-blank lines around
+// p (or of blank lines, when p is on one); ap adds the blank lines after it,
+// or before it at the end of the text.
+func (b *buffer) paragraphObject(around bool, p pos) span {
+	blank := func(r int) bool { return strings.TrimSpace(string(b.lines[r])) == "" }
+	kind := blank(p.row)
+	from, to := p.row, p.row
+	for from > 0 && blank(from-1) == kind {
+		from--
+	}
+	for to < b.lastRow() && blank(to+1) == kind {
+		to++
+	}
+	if around && !kind {
+		switch {
+		case to < b.lastRow():
+			for to < b.lastRow() && blank(to+1) {
+				to++
+			}
+		default:
+			for from > 0 && blank(from-1) {
+				from--
+			}
+		}
+	}
+	return span{from: pos{from, 0}, to: pos{to, 0}, linewise: true}
 }
 
 func (b *buffer) wordObject(around, big bool, p pos) (span, bool) {

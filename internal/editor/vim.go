@@ -14,7 +14,7 @@ import (
 type vimState struct {
 	count   string // digits typed so far
 	opCount int    // count typed before the operator: the 2 in 2d3w
-	op      string // pending operator: "d", "c", "y" or ""
+	op      string // pending operator: "d", "c", "y", "gc" or ""
 	prefix  string // waits for one more key: "g", "f" "t" "F" "T", "r", or "i"/"a" for a text object
 
 	reg       register
@@ -285,8 +285,8 @@ func (e *Editor) normalKey(k tea.KeyPressMsg) Action {
 	case "esc":
 		v.resetCmd()
 		return None
-	case "d", "c", "y":
-		if v.op == key { // dd, cc, yy
+	case "d", "c", "y", "gc":
+		if v.op == key || (v.op == "gc" && key == "c") { // dd, cc, yy, gcc
 			n := max(v.takeCount(), 1)
 			op := v.op
 			v.resetCmd()
@@ -351,6 +351,16 @@ func (e *Editor) command(key string) Action {
 		return TabNext
 	case "gT":
 		return TabPrev
+	case "ctrl+e": // scroll the view down; the cursor stays unless it would leave it
+		e.top = min(e.top+n, max(len(e.buf.lines)-e.height, 0))
+		if e.cur.row < e.top {
+			e.toRow(e.top)
+		}
+	case "ctrl+y": // scroll the view up
+		e.top = max(e.top-n, 0)
+		if e.cur.row >= e.top+e.height {
+			e.toRow(e.top + e.height - 1)
+		}
 	case "x":
 		return e.operate("d", "l", n)
 	case "X":
@@ -463,8 +473,12 @@ func (e *Editor) lines(n int) span {
 }
 
 // apply runs operator op over sp. Deleted, changed and yanked text all go to
-// the register.
+// the register; gc comments lines and leaves the register alone.
 func (e *Editor) apply(op string, sp span) Action {
+	if op == "gc" {
+		e.comment(sp.from.row, sp.to.row)
+		return None
+	}
 	e.vim.reg = register{text: e.buf.text(sp), linewise: sp.linewise}
 	switch op {
 	case "y":
@@ -503,6 +517,50 @@ func (e *Editor) apply(op string, sp span) Action {
 	}
 	e.sticky = e.cur.col
 	return None
+}
+
+// comment toggles "-- " line comments on rows from..to, as Neovim's gc
+// does: when every non-blank line is already commented it uncomments them,
+// otherwise it comments each non-blank line at the range's shallowest
+// indent. Blank lines are left as they are.
+func (e *Editor) comment(from, to int) {
+	blank := func(l []rune) bool { return strings.TrimSpace(string(l)) == "" }
+	indent, all, any := len(e.buf.lines[from]), true, false
+	for _, l := range e.buf.lines[from : to+1] {
+		if blank(l) {
+			continue
+		}
+		n := firstNonBlank(l)
+		indent, any = min(indent, n), true
+		all = all && strings.HasPrefix(string(l[n:]), "--")
+	}
+	if !any {
+		return
+	}
+	e.save()
+	for i := from; i <= to; i++ {
+		l := e.buf.lines[i]
+		if blank(l) {
+			continue
+		}
+		if all {
+			n := firstNonBlank(l)
+			rest := l[n+2:]
+			if len(rest) > 0 && rest[0] == ' ' {
+				rest = rest[1:]
+			}
+			e.buf.lines[i] = append(append([]rune{}, l[:n]...), rest...)
+		} else {
+			e.buf.lines[i] = append(append(append([]rune{}, l[:indent]...), []rune("-- ")...), l[indent:]...)
+		}
+	}
+	e.cur = pos{from, firstNonBlank(e.buf.lines[from])}
+	e.sticky = e.cur.col
+}
+
+// toRow moves the cursor to row, at the column j and k would keep.
+func (e *Editor) toRow(row int) {
+	e.cur = pos{row, min(e.sticky, max(len(e.buf.lines[row])-1, 0))}
 }
 
 // put pastes the register n times: after the cursor (p) or before it (P).
@@ -629,7 +687,11 @@ func (e *Editor) visualKey(k tea.KeyPressMsg) Action {
 	if p := v.prefix; p == "i" || p == "a" {
 		v.resetCmd()
 		ch, _ := keyRune(k)
-		if sp, ok := e.buf.textObject(p == "a", ch, e.cur); ok && sp.to.col > 0 {
+		switch sp, ok := e.buf.textObject(p == "a", ch, e.cur); {
+		case ok && sp.linewise: // ip, ap: select the lines
+			e.mode = VisualLine
+			e.anchor, e.cur = pos{sp.from.row, 0}, pos{sp.to.row, 0}
+		case ok && sp.to.col > 0:
 			e.mode = Visual
 			e.anchor, e.cur = sp.from, pos{sp.to.row, sp.to.col - 1}
 		}
@@ -657,10 +719,10 @@ func (e *Editor) visualKey(k tea.KeyPressMsg) Action {
 		}
 	case "o":
 		e.anchor, e.cur = e.cur, e.anchor
-	case "d", "x", "c", "s", "y":
+	case "d", "x", "c", "s", "y", "gc":
 		sp := e.selection()
 		e.mode = Normal
-		op := map[string]string{"d": "d", "x": "d", "c": "c", "s": "c", "y": "y"}[key]
+		op := map[string]string{"d": "d", "x": "d", "c": "c", "s": "c", "y": "y", "gc": "gc"}[key]
 		return e.apply(op, sp)
 	case "enter":
 		return Run

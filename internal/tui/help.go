@@ -55,6 +55,8 @@ var bindings = []binding{
 	{"Editor", "u .", "Undo / repeat", ""},
 	{"Editor", "w b e", "Word motions", "Also W B E 0 ^ $ gg G f t F T ; , with counts."},
 	{"Editor", "x r ~ J", "Small edits", "Also X D C s S Y."},
+	{"Editor", "gc", "Comment / uncomment lines", "gcc the line (3gcc three), gc{motion} such as gcj or gcip, gc in visual mode. Lines all commented are uncommented."},
+	{"Editor", "ctrl+e ctrl+y", "Scroll a line down / up", "With a count. The cursor moves only if it would leave the screen."},
 
 	{"App", "?", "Keybindings", "Also :help. After space, a box lists the keys that can follow."},
 	{"App", "alt+backspace", "Delete a word in a text box", "Also ctrl+w; alt+d deletes the next word. A word is letters, digits and _, so in a URL or path it stops at : / @ ."},
