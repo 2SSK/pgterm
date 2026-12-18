@@ -206,6 +206,8 @@ Normal mode is where keys are commands; insert mode is where they type.
 | `u .` | Undo / repeat the last change |
 | `w b e` | Word motions (also `W` `B` `E`) |
 | `x r ~ J` | Delete a character, replace one, toggle case, join lines (also `X` `D` `C` `s` `S` `Y`) |
+| `gc` | Comment / uncomment lines with `-- `: `gcc` the line (`3gcc` three), `gc{motion}` (`gcj`, `gcip`), `gc` in visual mode. When every line is commented it uncomments, as Neovim's `gc` does |
+| `ctrl+e ctrl+y` | Scroll the view a line down / up (with a count); the cursor moves only if it would leave the screen |
 
 ### Completion
 
@@ -225,8 +227,9 @@ dot: tables after `FROM`/`JOIN`, the statement's columns after `SELECT`,
 Motions, all with counts (`3j`, `2w`): `h` `j` `k` `l`, `w` `b` `e` `W` `B` `E`,
 `0` `^` `$`, `gg` `G`, `f` `t` `F` `T` with `;` `,` to repeat.
 
-Text objects, after `d` `c` `y` or in visual mode: `iw` `aw` `iW` `aW`,
-`i"` `a"` `i'` `a'`, `` i` `` `` a` ``, `i(` `a(` (`ib`), `i[` `a[`, `i{` `a{` (`iB`), `i<` `a<`.
+Text objects, after `d` `c` `y` `gc` or in visual mode: `iw` `aw` `iW` `aW`,
+`i"` `a"` `i'` `a'`, `` i` `` `` a` ``, `i(` `a(` (`ib`), `i[` `a[`, `i{` `a{` (`iB`), `i<` `a<`,
+`ip` `ap` (a paragraph: the lines between blank lines, so `yip` copies one statement).
 
 ## Command line (`:`)
 

@@ -29,7 +29,7 @@ embedding vim. pgterm does the same, smaller.
 | File | Holds |
 |---|---|
 | `buffer.go` | The text: lines of runes, positions, spans; knows nothing about vim |
-| `motion.go` | Motions (`w b e W B E 0 ^ $ gg G f t F T ; ,`, `h j k l`) and text objects (`iw aw iW aW`, quotes, brackets) |
+| `motion.go` | Motions (`w b e W B E 0 ^ $ gg G f t F T ; ,`, `h j k l`) and text objects (`iw aw iW aW`, quotes, brackets, `ip ap` paragraphs) |
 | `vim.go` | The grammar: modes, counts, operators, dot-repeat, the register |
 | `view.go` | Drawing: line numbers (absolute or relative), cursor line, selection, the statement highlight and syntax tokens |
 

@@ -9,6 +9,12 @@ The editor is vim: normal mode for commands, insert mode for typing,
 `.` to repeat and `u` to undo. `insert_escape = "jk"` in the config adds a
 two-key escape.
 
+**Comments and scrolling, as in Neovim.** `gcc` comments or uncomments the
+line with `-- ` (`3gcc` three lines), `gc{motion}` a range (`gcip` the
+statement's paragraph), `gc` a visual selection. `ctrl+e` and `ctrl+y`
+scroll the view a line at a time without moving the cursor. `ip` and `ap`
+select a paragraph, so `yip` copies the statement under the cursor.
+
 **Yanks reach your clipboard.** `yy`, `y{motion}`, `Y` and `y` in visual
 mode also copy to the terminal clipboard (OSC 52, so it works over SSH),
 the way Neovim's `clipboard=unnamedplus` does: paste the query anywhere.
