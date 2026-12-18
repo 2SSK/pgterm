@@ -33,6 +33,11 @@ format:
 
 Exports are private (`0600`) and never replace a file; `:export!` does.
 
+**`:yank`** sends the same thing to the clipboard instead of a file: CSV by
+default, or `:yank json`, `:yank md`. Like `:export` it copies the result
+shown, so run `:all` first for every row. Some terminals cap how much a
+program may copy at once; for a large result, export to a file.
+
 ## \copy
 
 psql's syntax, streamed, so memory stays flat whatever the size. `ctrl+c`
