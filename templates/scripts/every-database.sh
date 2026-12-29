@@ -52,8 +52,11 @@ for db in "${dbs[@]}"; do
     out=$(psql -X -1 -v ON_ERROR_STOP=1 -d "$db" -f "$sql" 2>&1)
   fi
   rc=$? ms=$(( $(now) - start ))
-  rows=$(grep -Eo '^(INSERT 0|UPDATE|DELETE|SELECT) [0-9]+' <<<"$out" | awk '{s += $NF} END {print s + 0}')
-  writes=$(grep -cE '^(INSERT 0|UPDATE|DELETE) [0-9]+' <<<"$out")
+  # rows written (INSERT/UPDATE/DELETE tags) or, when nothing writes, rows read
+  rows=$(awk '/^(INSERT 0|UPDATE|DELETE) [0-9]+$/ {w += $NF; n++}
+              /^\([0-9]+ rows?\)$/ {gsub(/[()]/, ""); r += $1}
+              END {print (n ? w : r) + 0}' <<<"$out")
+  writes=$(grep -cE '^(INSERT 0|UPDATE|DELETE) [0-9]+$' <<<"$out")
   if   (( stopped ));                  then st='ROLLED BACK' note='stopped with ctrl+c'
   elif (( rc != 0 ));                  then st=ERROR note=$(grep -m1 -o 'ERROR: .*' <<<"$out" || echo "exit $rc")
   elif (( writes > 0 && rows == 0 ));  then st=SKIPPED note='no row changed'

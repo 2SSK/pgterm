@@ -69,6 +69,9 @@ func TestShell(t *testing.T) {
 	})
 
 	t.Run("write", func(t *testing.T) {
+		// A shell pgterm runs in may be a READ shell of another pgterm:
+		// WRITE still writes.
+		t.Setenv("PGOPTIONS", "-c default_transaction_read_only=on")
 		sh, err := shell(ctx, Target{URL: dsn}, false, "", noKeyring, tmp)
 		if err != nil {
 			t.Fatal(err)

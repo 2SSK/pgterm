@@ -283,7 +283,10 @@ func (m Model) scriptShown() bool {
 // last; or the summary sheet.
 func (m Model) scriptPane(width, height int) string {
 	s := m.script
-	title := "▶ " + s.spec.title + " · " + s.mode + " · " + s.status()
+	title := s.spec.title + " · " + s.mode + " · " + s.status()
+	if !s.done {
+		title = "▶ " + title
+	}
 	if c := m.scriptCounts(); c != "" {
 		title += " · " + c
 	}

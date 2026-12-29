@@ -117,7 +117,17 @@ func TestEveryDatabase(t *testing.T) {
 		return strings.Join(s, " ")
 	}
 
+	rows := func(summary string) string {
+		var s []string
+		for _, l := range strings.Split(strings.TrimSpace(summary), "\n")[1:] {
+			s = append(s, strings.Split(l, "\t")[2])
+		}
+		return strings.Join(s, " ")
+	}
 	summary, out := run("try", "")
+	if got := rows(summary); got != "1 0 0" {
+		t.Errorf("rows changed in try: %q", got)
+	}
 	if got := status(summary); got != "pgterm_tpl_a=OK pgterm_tpl_b=SKIPPED pgterm_tpl_c=ERROR" {
 		t.Errorf("try: %s\n%s", got, out)
 	}

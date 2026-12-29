@@ -1425,8 +1425,10 @@ func (m Model) hint() string {
 	switch mode := t.ed.Mode(); {
 	case m.scriptShown() && m.scriptRunning() && m.script.partial != "" && !m.script.answering:
 		return "the script waits for input: ctrl+j, then i answers · ctrl+c stops it"
-	case m.scriptShown() && m.focus == paneOutput && !m.script.summary:
+	case m.scriptShown() && m.focus == paneOutput && !m.script.summary && m.scriptRunning():
 		return "j k scroll · G follow · tab summary · i answers · ctrl+c stops · esc editor"
+	case m.scriptShown() && m.focus == paneOutput && !m.script.summary:
+		return "j k scroll · G follow · tab summary · esc editor"
 	case m.scriptShown() && m.focus == paneOutput:
 		return "hjkl move · tab output · o its lines · y copy · Y row · :export · esc editor"
 	case m.rb != nil && m.focus == paneEditor:
@@ -1619,7 +1621,7 @@ func (m Model) View() tea.View {
 		parts = append(parts, m.st.dim.Render(strings.TrimSpace("space "+strings.TrimPrefix(m.leader, " "))+" …  esc cancels"))
 	case m.message != "":
 		parts = append(parts, ansi.Truncate(m.message, m.width, "…"))
-	case m.focus == paneOutput && len(t.result.Columns) > 0 && len(t.result.Rows) > 0:
+	case m.focus == paneOutput && len(t.result.Columns) > 0 && len(t.result.Rows) > 0 && (!m.scriptShown() || m.script.summary):
 		parts = append(parts, ansi.Truncate(m.cellLine(), m.width, "…"))
 	default:
 		parts = append(parts, ansi.Truncate(m.st.dim.Render(m.hint()), m.width, "…"))

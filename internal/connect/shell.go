@@ -29,7 +29,8 @@ func (s *Shell) Close() error { return s.close() }
 
 // Shell prepares a shell for the current session: same server, database,
 // user and password, through the same SSH tunnel. readOnly makes every
-// session the shell opens read-only, as pgterm's READ is.
+// session the shell opens read-only, as pgterm's READ is; otherwise they
+// may write, whatever an inherited PGOPTIONS says.
 func (s *Switcher) Shell(ctx context.Context, readOnly bool) (*Shell, error) {
 	return shell(ctx, s.Current(), readOnly, defaultKnownHosts(), secret.Get, os.TempDir())
 }
@@ -80,9 +81,13 @@ func shell(_ context.Context, t Target, readOnly bool, knownHosts string, saved 
 	if root := param(t.URL, "sslrootcert"); root != "" {
 		env = append(env, "PGSSLROOTCERT="+root)
 	}
+	// The mode is always said, after anything inherited: a later -c wins,
+	// so a WRITE shell writes even when pgterm runs in a READ one.
+	mode := "off"
 	if readOnly {
-		env = append(env, "PGOPTIONS="+strings.TrimSpace(os.Getenv("PGOPTIONS")+" -c default_transaction_read_only=on"))
+		mode = "on"
 	}
+	env = append(env, "PGOPTIONS="+strings.TrimSpace(os.Getenv("PGOPTIONS")+" -c default_transaction_read_only="+mode))
 	if password != "" {
 		f, err := os.CreateTemp(tmp, "pgterm-pass-*")
 		if err != nil {
