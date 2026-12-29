@@ -29,7 +29,7 @@ type cellEdit struct {
 	old  string
 }
 
-// jsonPicker chooses which place of a jsonb value to edit (e on a jsonb
+// jsonPicker chooses which place of a jsonb value to edit (c on a jsonb
 // cell): the whole value, or one key or element.
 type jsonPicker struct {
 	target edit.Target
@@ -53,7 +53,7 @@ type editCheckedMsg struct {
 // editTab is the tab generated UPDATEs go to, one per connection.
 const editTab = "edits"
 
-// startEdit is e on a result cell: it asks the catalog, off the update loop,
+// startEdit is c on a result cell: it asks the catalog, off the update loop,
 // whether the cell's row can be proven, then opens the edit window.
 func (m *Model) startEdit() tea.Cmd {
 	t := m.tab()

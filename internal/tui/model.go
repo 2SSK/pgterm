@@ -21,6 +21,7 @@ import (
 
 	"github.com/2SSK/pgterm/internal/complete"
 	"github.com/2SSK/pgterm/internal/db"
+	"github.com/2SSK/pgterm/internal/edit"
 	"github.com/2SSK/pgterm/internal/editor"
 	"github.com/2SSK/pgterm/internal/history"
 	"github.com/2SSK/pgterm/internal/library"
@@ -1040,6 +1041,9 @@ func (m *Model) cellKey(key string) tea.Cmd {
 		m.cellTop--
 	case "y":
 		return m.copyCell()
+	case "c":
+		m.cellOpen = false
+		return m.startEdit()
 	}
 	return nil
 }
@@ -1078,7 +1082,7 @@ func (m *Model) outputKey(key string) tea.Cmd {
 		}
 	case "?":
 		return m.openHelp()
-	case "e":
+	case "c":
 		return m.startEdit()
 	case "x":
 		m.record = !m.record
@@ -1316,15 +1320,24 @@ func (m Model) hint() string {
 	if m.ctrlEnter {
 		run = "ctrl+enter"
 	}
-	switch mode := m.tabs[m.cur].ed.Mode(); {
+	t := m.tabs[m.cur]
+	switch mode := t.ed.Mode(); {
 	case m.rb != nil && m.focus == paneEditor:
 		return "n next step · u undo the last · C commit · A abort · ctrl+j results · ctrl+c cancels a step"
 	case m.focus == paneOutput:
-		return "arrows/hjkl move · ⏎ view · x record · y copy · Y copy row · f full · esc editor"
+		return "hjkl move · c edit · ⏎ view · x record · y copy · Y row · f full · esc editor"
 	case mode == editor.Insert:
 		return "esc normal · " + run + " run"
+	case mode == editor.Normal && m.tx == db.TxFailed:
+		return "the transaction failed: :rollback ends it · ? keys"
+	case mode == editor.Normal && m.tx == db.TxOpen:
+		return ":commit keeps it · :rollback undoes it · ⏎ run · ctrl+j results · ? keys"
+	case mode == editor.Normal && t.name == editTab && strings.Contains(t.ed.Value(), edit.ExpectOneRow) && !m.write:
+		return "⏎ runs this UPDATE once :rw allows writes · ? keys"
+	case mode == editor.Normal && t.name == editTab && strings.Contains(t.ed.Value(), edit.ExpectOneRow):
+		return "⏎ runs this UPDATE · then :commit or :rollback · ? keys"
 	case mode == editor.Normal:
-		return "? keys · i insert · ⏎ run · space ee connections · space fq queries · :rw writes · H/L tabs"
+		return "? keys · i insert · ⏎ run · ctrl+j results · space ee connections · :rw writes · H/L tabs"
 	default:
 		return run + " run selection · y yank · d delete · esc cancel"
 	}
@@ -1529,10 +1542,10 @@ func (m Model) View() tea.View {
 		overlay(m.activityBox())
 		switch m.act.view {
 		case viewCell:
-			overlay(m.st.cellBox(m.act.res, m.act.cur, m.width, m.height, m.act.viewTop), -1, 0)
+			overlay(m.st.cellBox(m.act.res, m.act.cur, "y copy · esc close", m.width, m.height, m.act.viewTop), -1, 0)
 		case viewProcess:
 			title, text := m.processText()
-			overlay(m.st.textBox(title, text, false, m.width, m.height, m.act.viewTop), -1, 0)
+			overlay(m.st.textBox(title, text, false, "y copy · esc close", m.width, m.height, m.act.viewTop), -1, 0)
 		}
 	}
 	if m.ask != nil {
@@ -1566,7 +1579,7 @@ func (m Model) View() tea.View {
 		).Render()
 	}
 	if m.cellOpen {
-		box := m.st.cellBox(t.result, t.grid, m.width, m.height, m.cellTop)
+		box := m.st.cellBox(t.result, t.grid, "c edit · y copy · esc close", m.width, m.height, m.cellTop)
 		x := max((m.width-lipgloss.Width(box))/2, 0)
 		y := max((m.height-lipgloss.Height(box))/2, 0)
 		content = lipgloss.NewCompositor(

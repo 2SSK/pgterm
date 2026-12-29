@@ -2671,7 +2671,7 @@ func TestCellEdit(t *testing.T) {
 	m, _ = update(t, m, done(t, cmd))
 	m, _ = update(t, m, ctrlJ, char('l')) // onto status
 
-	m, cmd = update(t, m, char('e'))
+	m, cmd = update(t, m, char('c'))
 	m = apply(t, m, cmd)
 	if m.cedit == nil {
 		t.Fatalf("e opens the edit window: %q", m.message)
@@ -2705,7 +2705,7 @@ func TestCellEdit(t *testing.T) {
 	t.Run("a second edit goes below the first", func(t *testing.T) {
 		m, _ := update(t, m, char('g'), char('t')) // back to the query tab
 		m, _ = update(t, m, ctrlJ, char('0'), char('l'))
-		m, cmd := update(t, m, char('e'))
+		m, cmd := update(t, m, char('c'))
 		m = apply(t, m, cmd)
 		m, _ = update(t, m, ctrl('n'), enter)
 		v := m.tab().ed.Value()
@@ -2719,7 +2719,7 @@ func TestCellEdit(t *testing.T) {
 	t.Run("not editable says why", func(t *testing.T) {
 		m, _ := update(t, m, char('g'), char('t'))
 		m, _ = update(t, m, ctrlJ, char('$'))
-		m, cmd := update(t, m, char('e'))
+		m, cmd := update(t, m, char('c'))
 		m = apply(t, m, cmd)
 		if m.cedit != nil || !strings.Contains(m.message, "Not editable: n is computed") {
 			t.Errorf("message = %q", m.message)
@@ -2728,7 +2728,7 @@ func TestCellEdit(t *testing.T) {
 	t.Run("unchanged writes nothing", func(t *testing.T) {
 		m, _ := update(t, m, char('g'), char('t'))
 		m, _ = update(t, m, ctrlJ, char('0'), char('l'))
-		m, cmd := update(t, m, char('e'))
+		m, cmd := update(t, m, char('c'))
 		m = apply(t, m, cmd)
 		m, _ = update(t, m, enter)
 		if !strings.Contains(m.message, "Unchanged") {
@@ -2764,7 +2764,7 @@ func TestJSONEdit(t *testing.T) {
 
 	open := func(t *testing.T, m Model) Model {
 		t.Helper()
-		m, cmd := update(t, m, char('e'))
+		m, cmd := update(t, m, char('c'))
 		m = apply(t, m, cmd)
 		if m.jpick == nil {
 			t.Fatalf("e on a jsonb cell opens the key picker: %q", m.message)

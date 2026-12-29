@@ -43,8 +43,8 @@ func (st styles) prettyValue(v []byte, typ string) (text string, null bool) {
 }
 
 // cellBox draws the full value of the selected cell in a bordered box that
-// fits inside width × height, scrolled to line top.
-func (st styles) cellBox(res db.Result, g gridCursor, width, height, top int) string {
+// fits inside width × height, scrolled to line top; keys is its footer.
+func (st styles) cellBox(res db.Result, g gridCursor, keys string, width, height, top int) string {
 	v, _ := cellValue(res, g)
 	typ := ""
 	if g.col < len(res.Types) {
@@ -52,12 +52,12 @@ func (st styles) cellBox(res db.Result, g gridCursor, width, height, top int) st
 	}
 	text, null := st.prettyValue(v, typ)
 	title := st.header.Render(res.Columns[g.col]) + st.dim.Render(fmt.Sprintf(" %s · row %d", typ, g.row+1))
-	return st.textBox(title, text, null, width, height, top)
+	return st.textBox(title, text, null, keys, width, height, top)
 }
 
 // textBox draws text wrapped in a bordered box that fits inside
 // width × height, scrolled to line top; j/k scroll, y copies.
-func (st styles) textBox(title, text string, null bool, width, height, top int) string {
+func (st styles) textBox(title, text string, null bool, keys string, width, height, top int) string {
 	inner := max(min(width-8, 100), 10)
 	lines := strings.Split(ansi.Wrap(text, inner, ""), "\n")
 	room := max(height-6, 1) // border, title, footer
@@ -72,7 +72,7 @@ func (st styles) textBox(title, text string, null bool, width, height, top int) 
 	if len(lines) > room {
 		more = fmt.Sprintf("lines %d–%d of %d · j/k scroll · ", top+1, top+len(shown), len(lines))
 	}
-	foot := st.dim.Render(more + "y copy · esc close")
+	foot := st.dim.Render(more + keys)
 
 	box := lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
@@ -119,6 +119,6 @@ func (st styles) recordView(res db.Result, g gridCursor, width, height int) stri
 	for len(out) < height-1 {
 		out = append(out, "")
 	}
-	out = append(out, st.dim.Render(" ↑↓ previous/next row · ⏎ view · y copy · x back to the sheet"))
+	out = append(out, st.dim.Render(" ↑↓ previous/next row · c edit · ⏎ view · y copy · x back to the sheet"))
 	return strings.Join(out, "\n")
 }

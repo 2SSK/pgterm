@@ -164,8 +164,8 @@ Opens when a switch needs a password. `⏎` connects, `ctrl+r` shows the passwor
 | `0` `$` | First / last column |
 | `gg` `G` | First / last row |
 | `ctrl+d` `ctrl+u` | Half a page down / up |
-| `⏎` | Open the cell: the whole value in a window, JSON indented (`j` `k` scroll, `y` copy, `esc` close) |
-| `e` | Edit the cell: writes an `UPDATE` into the **edits** tab for you to read and run (see below) |
+| `⏎` | Open the cell: the whole value in a window, JSON indented (`j` `k` scroll, `y` copy, `c` edit, `esc` close) |
+| `c` | Edit the cell (also in the open cell): writes an `UPDATE` into the **edits** tab for you to read and run (see below) |
 | `x` | Record view: one row at a time (`j` `k` previous / next row) |
 | `y` | Copy the cell to the clipboard (OSC 52) |
 | `Y` | Copy the row: then `c` for CSV (with its header line) or `j` for JSON (one object), encoded as `:export` writes them; any other key cancels |
@@ -175,12 +175,12 @@ The bottom line always shows the selected cell in full.
 
 ### Editing a cell
 
-`e` opens a small box with the cell's value. `⏎` writes an `UPDATE` into the
+`c` opens a small box with the cell's value. `⏎` writes an `UPDATE` into the
 **edits** tab and puts the cursor on it; nothing is sent to the server yet.
 `ctrl+n` sets NULL, `esc` cancels. Then: read it, `:rw` (or `space w`), `⏎`
 runs it inside a transaction, `:commit` or `:rollback`.
 
-On a `jsonb` cell, `e` first opens a picker of every key and element
+On a `jsonb` cell, `c` first opens a picker of every key and element
 (`channel`, `tags[1]`, `ship.city`, …) and `(whole value)`: `⏎` edits the
 chosen one (type JSON; plain text becomes a string; `ctrl+n` sets JSON
 `null`), `ctrl+x` removes it. The `UPDATE` uses `jsonb_set` or `#-`, so the
