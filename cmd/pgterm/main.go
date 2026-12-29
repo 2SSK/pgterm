@@ -14,6 +14,7 @@ import (
 	"io/fs"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"sort"
 	"syscall"
 
@@ -144,6 +145,10 @@ func run(args []string) error {
 	if err != nil {
 		return err
 	}
+	scriptDir, err := scriptsDir()
+	if err != nil {
+		return err
+	}
 
 	sw := connect.NewSwitcher(cfg, path, target)
 	opts := tui.Options{
@@ -162,6 +167,7 @@ func run(args []string) error {
 		ConnectionName: target.Name,
 		Runbooks:       runbookDir,
 		RunbookLogs:    runbookLogs,
+		Scripts:        scriptDir,
 	}
 	if h, ok := hist.open(key); ok {
 		opts.History = h
@@ -267,6 +273,15 @@ func (s switcher) Monitor(ctx context.Context) (tui.Monitor, error) {
 		return nil, err
 	}
 	return conn, nil
+}
+
+// Shell prepares :sh on the current connection.
+func (s switcher) Shell(ctx context.Context, readOnly bool) (tui.Shell, error) {
+	sh, err := s.sw.Shell(ctx, readOnly)
+	if err != nil {
+		return tui.Shell{}, err
+	}
+	return tui.Shell{Env: sh.Env, Close: sh.Close}, nil
 }
 
 func (s switcher) Connection(ctx context.Context, name, password string) (tui.Session, error) {
@@ -377,4 +392,17 @@ func (s connStore) Delete(name string) ([]tui.ConnectionInfo, error) {
 		return connections(cfg), fmt.Errorf("deleted, but %w", err)
 	}
 	return connections(cfg), nil
+}
+
+// scriptsDir is where :sh starts: $XDG_CONFIG_HOME/pgterm/scripts, else
+// ~/.config/pgterm/scripts.
+func scriptsDir() (string, error) {
+	if d := os.Getenv("XDG_CONFIG_HOME"); d != "" {
+		return filepath.Join(d, "pgterm", "scripts"), nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("find home directory: %w", err)
+	}
+	return filepath.Join(home, ".config", "pgterm", "scripts"), nil
 }

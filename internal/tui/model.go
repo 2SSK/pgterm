@@ -166,6 +166,8 @@ type Model struct {
 	rbwin     listWindow      // runbook files
 	rb        *runbookView    // the runbook in progress
 	rbDir     string          // runbook files; "" for none
+	scripts   string          // :sh's folder; "" for none
+	shell     *Shell          // :sh has the terminal; closed when it exits
 	rbLogDir  string          // where runbook logs go
 
 	index      *complete.Index // the catalog for completion; nil until read
@@ -236,6 +238,7 @@ type Options struct {
 
 	Runbooks    string // the runbook files' folder; "" turns runbooks off
 	RunbookLogs string // where each run's log goes
+	Scripts     string // :sh starts here; "" turns :sh off
 }
 
 // New builds the screen for one session.
@@ -254,7 +257,7 @@ func New(d database, o Options) Model {
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
 		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), rowLimit: o.RowLimit, hwin: newHistoryWindow(), act: newActivityWindow(), hist: o.History,
-		rbwin: newRunbooksWindow(), rbDir: o.Runbooks, rbLogDir: o.RunbookLogs, compHidden: -1,
+		rbwin: newRunbooksWindow(), rbDir: o.Runbooks, rbLogDir: o.RunbookLogs, scripts: o.Scripts, compHidden: -1,
 		connStore: o.ConnStore,
 	}
 	m.restore(o.Workspace)
@@ -450,6 +453,12 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 		if m.tx != db.TxIdle {
 			cmd = txTick()
 		}
+
+	case shellReadyMsg:
+		cmd = m.shellReady(msg)
+
+	case shellDoneMsg:
+		m.shellDone(msg)
 
 	case switchedMsg:
 		cmd = m.switched(msg)
@@ -870,6 +879,8 @@ func (m *Model) execute(line string) tea.Cmd {
 		return m.exportResult(arg, name == "export!")
 	case "copy":
 		return m.copyCommand(arg)
+	case "sh":
+		return m.openShell(arg)
 	case "ws", "ws!":
 		return m.saveStatement(arg, name == "ws!")
 	case "fmt", "format":

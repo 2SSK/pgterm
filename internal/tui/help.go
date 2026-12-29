@@ -17,6 +17,7 @@ var bindings = []binding{
 	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
 	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},
 	{"Run", ":export f.csv", "Export the result shown", "Also .json, .md and .xlsx. Writes the rows in the grid, as shown: a result cut at row_limit is exported cut, and the message says so. Never replaces a file; :export! does. Files are private (0600)."},
+	{"Run", ":sh [command]", "A shell on this connection", "Your $SHELL, or one command, in ~/.config/pgterm/scripts with PGHOST, PGPORT, PGUSER, PGDATABASE and the password set (a private file, removed when it exits), through this connection's SSH tunnel: psql just works. Read-only while the session is READ. exit returns to pgterm. every-database.sh runs a SQL file in every matching database."},
 	{"Run", ":copy", "Copy the result shown", "To the terminal clipboard (OSC 52): :copy asks c CSV · j JSON · m Markdown; :copy csv, :copy json and :copy md skip the question. Encoded as :export writes it. A result cut at row_limit is copied cut, and the message says so: :all first for every row."},
 	{"Run", `\copy`, "Stream rows to or from a file", `As in psql. \copy (select …) to 'out.csv' csv header streams every row into the file (never replaces one). \copy table from 'in.csv' csv header loads a file: refused in READ; in WRITE it runs in a transaction, so :commit keeps it and :rollback undoes it. Neither holds the rows in memory; ctrl+c cancels.`},
 

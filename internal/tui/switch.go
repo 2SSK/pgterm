@@ -24,6 +24,9 @@ type Switcher interface {
 	// Monitor opens a second session on the current database, for the
 	// activity window.
 	Monitor(ctx context.Context) (Monitor, error)
+	// Shell is the environment for a shell on the current session:
+	// read-only when readOnly.
+	Shell(ctx context.Context, readOnly bool) (Shell, error)
 }
 
 // ErrPasswordRejected is a password the server refused, or none where it

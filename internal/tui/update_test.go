@@ -1423,6 +1423,14 @@ type fakeSwitcher struct {
 	password string // the server wants this one; "" wants none
 	typed    []string
 	monitor  *fakeMonitor
+
+	shellReadOnly bool
+	shellClosed   bool
+}
+
+func (s *fakeSwitcher) Shell(_ context.Context, readOnly bool) (Shell, error) {
+	s.shellReadOnly = readOnly
+	return Shell{Env: []string{"PGDATABASE=testdb"}, Close: func() error { s.shellClosed = true; return nil }}, nil
 }
 
 // fakeMonitor serves a fixed pg_stat_activity and records signals.
