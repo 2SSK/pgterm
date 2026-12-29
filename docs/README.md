@@ -12,7 +12,7 @@ How to use pgterm, task by task. Start with getting started.
 | [Connections](guide/connections.md) | Named connections, SSL, SSH tunnels, switching, passwords |
 | [Safety](guide/safety.md) | READ and WRITE, transactions, a lost connection |
 | [Runbooks](guide/runbooks.md) | Multi-step changes, one step at a time, in one transaction |
-| [Shell and scripts](guide/shell.md) | `:sh`, `:sh command`, and scripts that run SQL in many databases (`space s`) |
+| [Bash tabs](guide/bash.md) | A tab of bash with `psql` already connected: one loop, many databases |
 | [Live queries](guide/live-queries.md) | The server's processes, live; cancel or end one |
 
 ## Reference
