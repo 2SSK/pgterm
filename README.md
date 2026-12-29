@@ -17,6 +17,9 @@ without opening a GUI.
   connections can refuse writes entirely.
 - **Runbooks.** Multi-step fixes from a `.sql` file: one step at a time, in
   one transaction, with a savepoint per step, undo, and an audit log.
+- **Bash tabs.** A tab of bash where `psql` is already connected, through
+  the same SSH tunnel: one `for` loop runs a check or a fix in every tenant
+  database, its output in the pane. Read-only while the session is.
 - **Live queries.** The server's processes as a live sheet; cancel or
   terminate one from there.
 - **Results you can use.** A scrollable sheet, cell and row views, export
