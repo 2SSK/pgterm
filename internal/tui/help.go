@@ -17,7 +17,7 @@ var bindings = []binding{
 	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
 	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},
 	{"Run", ":export f.csv", "Export the result shown", "Also .json, .md and .xlsx. Writes the rows in the grid, as shown: a result cut at row_limit is exported cut, and the message says so. Never replaces a file; :export! does. Files are private (0600)."},
-	{"Run", ":yank", "Copy the result shown", "To the terminal clipboard (OSC 52) as CSV; :yank json and :yank md pick the format, encoded as :export writes it. A result cut at row_limit is copied cut, and the message says so: :all first for every row."},
+	{"Run", ":copy", "Copy the result shown", "To the terminal clipboard (OSC 52): :copy asks c CSV · j JSON · m Markdown; :copy csv, :copy json and :copy md skip the question. Encoded as :export writes it. A result cut at row_limit is copied cut, and the message says so: :all first for every row."},
 	{"Run", `\copy`, "Stream rows to or from a file", `As in psql. \copy (select …) to 'out.csv' csv header streams every row into the file (never replaces one). \copy table from 'in.csv' csv header loads a file: refused in READ; in WRITE it runs in a transaction, so :commit keeps it and :rollback undoes it. Neither holds the rows in memory; ctrl+c cancels.`},
 
 	{"Session", "space m", "Toggle READ / WRITE", "Also :rw (allow writes) and :ro (read-only). Every session starts READ: the server refuses writes. Only with no transaction open. A connection marked read-only (READ ONLY in the bar) refuses."},
@@ -42,7 +42,7 @@ var bindings = []binding{
 	{"Results", "ctrl+j", "Go to the results", "ctrl+k or esc goes back to the editor."},
 	{"Results", "hjkl", "Move between cells", "Also the arrows, 0 $ gg G, ctrl+d ctrl+u."},
 	{"Results", "⏎", "Open the cell", "The whole value; JSON indented."},
-	{"Results", "c", "Edit the cell", "Also from the open cell (⏎). Writes an UPDATE into the edits tab, never runs it: read it, :rw, ⏎, then :commit. Only when the result proves the row: one table, its whole primary key in the result. ctrl+n in the edit box sets NULL. On a jsonb cell, pick one key first: it is changed with jsonb_set (ctrl+x removes it), so other keys changed meanwhile are kept."},
+	{"Results", "c", "Edit the cell", "Also from the open cell (⏎). Writes an UPDATE into the edits tab, never runs it: read it, :rw, ⏎, then :commit. Only when the result proves the row: one table, its whole primary key in the result. ctrl+n in the edit box sets NULL. On a jsonb cell, pick one key first: it is changed with jsonb_set (ctrl+x removes it), so other keys changed meanwhile are kept; (new key) adds one, name then value."},
 	{"Results", "x", "Record view", ""},
 	{"Results", "y", "Copy the cell", "To the terminal clipboard (OSC 52)."},
 	{"Results", "Y", "Copy the row", "Then c for CSV (with its header line) or j for JSON (one object), encoded as :export writes them. Also in live queries."},

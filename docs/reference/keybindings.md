@@ -48,7 +48,7 @@ a box lists what can follow, as which-key does; `esc` cancels.
 | `\dt \d name` | psql meta-commands: `\l`, `\d [name]`, `\dt`, `\dv`, `\dm`, `\di`, `\ds`, `\dn`, `\df`, `\du`, with psql patterns (`\dt public.ord*`) |
 | `\x` | Toggle the record view: one row at a time, one column per line |
 | `:export f.csv` | Write the result shown to a file: `.csv`, `.json`, `.md` or `.xlsx`. A result cut at the row limit is exported cut, and the message says so. Never replaces a file: `:export!` does |
-| `:yank` | Copy the result shown to the terminal clipboard (OSC 52) as CSV; `:yank json` and `:yank md` pick the format, encoded as `:export` writes it. A result cut at the row limit is copied cut, and the message says so |
+| `:copy` | Copy the result shown to the terminal clipboard (OSC 52): asks `c` CSV, `j` JSON or `m` Markdown; `:copy csv`, `:copy json` and `:copy md` skip the question. Encoded as `:export` writes it. A result cut at the row limit is copied cut, and the message says so |
 | `\copy` | As in psql. `\copy (select …) to 'out.csv' csv header`: the server streams every row into a file on this machine (never replaces a file). `\copy table from 'in.csv' csv header`: loads a file into a table; refused in READ, and in WRITE it runs inside a transaction, so `:commit` keeps it and `:rollback` undoes it. `ctrl+c` cancels either |
 
 ## Session and connections
@@ -183,8 +183,11 @@ runs it inside a transaction, `:commit` or `:rollback`.
 On a `jsonb` cell, `c` first opens a picker of every key and element
 (`channel`, `tags[1]`, `ship.city`, …) and `(whole value)`: `⏎` edits the
 chosen one (type JSON; plain text becomes a string; `ctrl+n` sets JSON
-`null`), `ctrl+x` removes it. The `UPDATE` uses `jsonb_set` or `#-`, so the
-rest of the document stays as it is in the database.
+`null`), `ctrl+x` removes it. `(new key)` adds one: type its name (`hubUrl`,
+or `hub.slug` inside an object), `⏎`, then its value; a name the document
+already has is refused. The `UPDATE` uses `jsonb_set` or `#-`, so the rest of
+the document stays as it is in the database, and a new key is added only
+while it is still missing.
 
 A cell is editable only when the result proves its row: the column comes
 straight from a table (not a view or an expression), and the result holds
@@ -245,7 +248,7 @@ Text objects, after `d` `c` `y` `gc` or in visual mode: `iw` `aw` `iW` `aW`,
 | `:commit` `:rollback` | End the transaction |
 | `:all` | Run without the row limit |
 | `:export file` `:export!` | Export the result shown |
-| `:yank` `:yank json` `:yank md` | Copy the result shown to the clipboard |
+| `:copy` `:copy csv` `:copy json` `:copy md` | Copy the result shown to the clipboard |
 | `:fmt` | Format the statement |
 | `:tabnew` `:tabname` `:tabc` `:tabn` `:tabp` `:tabo` | Tabs |
 | `:conn` `:queries` `:history` `:activity` `:help` | Windows |

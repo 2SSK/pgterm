@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -173,6 +174,48 @@ func JSONDelete(t Target, row [][]byte, path Path, old string) (string, error) {
 	return jsonUpdate(t, row,
 		fmt.Sprintf("%s #- %s", t.Column, path.array()),
 		fmt.Sprintf("%s #> %s IS NOT DISTINCT FROM %s::jsonb", t.Column, path.array(), literal([]byte(old))))
+}
+
+// JSONAdd writes the UPDATE that adds a key to a jsonb cell. name is the
+// key, or a dotted path into objects that exist (hub.slug). It refuses a key
+// the document already has, so a value is never replaced unseen; and the
+// UPDATE adds it only while the key is still missing, so one added meanwhile
+// makes it change 0 rows.
+func JSONAdd(t Target, row [][]byte, name, value string) (string, error) {
+	if row[t.Col] == nil {
+		return "", fmt.Errorf("%s is NULL: edit the whole value instead", t.Column)
+	}
+	path := Path(strings.Split(name, "."))
+	if slices.Contains(path, "") {
+		return "", errors.New("name the key: hubUrl, or hub.slug inside an object")
+	}
+	dec := json.NewDecoder(bytes.NewReader(row[t.Col]))
+	dec.UseNumber()
+	n, err := parse(dec)
+	if err != nil {
+		return "", fmt.Errorf("not JSON: %w", err)
+	}
+	for i, key := range path {
+		at := path[:i+1].Show()
+		if !n.object {
+			if i == 0 {
+				return "", fmt.Errorf("%s is not an object: edit the whole value", t.Column)
+			}
+			return "", fmt.Errorf("%s is not an object", path[:i].Show())
+		}
+		k := slices.Index(n.keys, key)
+		switch {
+		case k >= 0 && i == len(path)-1:
+			return "", fmt.Errorf("%s exists: pick it in the list", at)
+		case k < 0 && i < len(path)-1:
+			return "", fmt.Errorf("%s does not exist", at)
+		case k >= 0:
+			n = n.children[k]
+		}
+	}
+	return jsonUpdate(t, row,
+		fmt.Sprintf("jsonb_set(%s, %s, %s::jsonb, true)", t.Column, path.array(), literal([]byte(value))),
+		fmt.Sprintf("%s #> %s IS NULL", t.Column, path.array()))
 }
 
 func jsonUpdate(t Target, row [][]byte, set, guard string) (string, error) {

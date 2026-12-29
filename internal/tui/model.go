@@ -173,7 +173,7 @@ type Model struct {
 	compHidden int             // ctrl+e hid the list for the word starting here; -1 none
 	ddlPending bool            // a statement changed the catalog; reload when it is visible
 	cedit      *cellEdit       // the edit window, when open
-	rowCopy    *rowCopy        // Y asked CSV or JSON; the next key answers
+	copyAsk    *copyAsk        // Y or :copy asked for a format; the next key answers
 	jpick      *jsonPicker     // which place of a jsonb value to edit
 	hist       recorder        // nil: history is off
 	hentries   []history.Entry // what the history window lists
@@ -540,8 +540,8 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.cmdActive {
 		return m.cmdKey(k)
 	}
-	if m.rowCopy != nil {
-		return m.rowCopyKey(k.String())
+	if m.copyAsk != nil {
+		return m.copyAskKey(k.String())
 	}
 	if m.ask != nil {
 		return m.askKey(k)
@@ -868,8 +868,8 @@ func (m *Model) execute(line string) tea.Cmd {
 		return m.runLimit(0)
 	case "export", "export!":
 		return m.exportResult(arg, name == "export!")
-	case "yank":
-		return m.yankResult(arg)
+	case "copy":
+		return m.copyCommand(arg)
 	case "ws", "ws!":
 		return m.saveStatement(arg, name == "ws!")
 	case "fmt", "format":

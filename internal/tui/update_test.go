@@ -2767,7 +2767,7 @@ func TestJSONEdit(t *testing.T) {
 		m, cmd := update(t, m, char('c'))
 		m = apply(t, m, cmd)
 		if m.jpick == nil {
-			t.Fatalf("e on a jsonb cell opens the key picker: %q", m.message)
+			t.Fatalf("c on a jsonb cell opens the key picker: %q", m.message)
 		}
 		return m
 	}
@@ -2819,6 +2819,46 @@ func TestJSONEdit(t *testing.T) {
 		m, _ = update(t, m, esc)
 		if m.jpick != nil {
 			t.Error("closed")
+		}
+	})
+	t.Run("an empty object can get its first key", func(t *testing.T) {
+		f := &fakeDB{result: db.Result{Columns: []string{"id", "meta"}, Types: []string{"int4", "jsonb"},
+			Sources: []db.Source{{Table: 100, Column: 1}, {Table: 100, Column: 3}},
+			Rows:    [][][]byte{{[]byte("7"), []byte(`{}`)}}}}
+		m := withSQL(f, "select id, meta from orders")
+		m, cmd := update(t, m, ctrlR)
+		m, _ = update(t, m, done(t, cmd))
+		m, _ = update(t, m, ctrlJ, char('l'))
+		m = open(t, m)
+		if box := ansi.Strip(m.st.pickerView(m.jpick.pick, m.width, m.height)); !strings.Contains(box, "(new key)") {
+			t.Errorf("picker:\n%s", box)
+		}
+	})
+	t.Run("(new key) adds one", func(t *testing.T) {
+		m, _ := update(t, m, char('g'), char('t'))
+		m, _ = update(t, m, ctrlJ, char('l'))
+		m = open(t, m)
+		m = typeKeys(t, m, "new key")
+		m, _ = update(t, m, enter)
+		if m.cedit == nil || !m.cedit.naming {
+			t.Fatalf("(new key) asks for its name: %+v", m.cedit)
+		}
+		m = typeKeys(t, m, "channel")
+		m, _ = update(t, m, enter)
+		if m.cedit == nil || !strings.Contains(m.message, "channel exists") {
+			t.Fatalf("an existing key is refused and the box stays: %q", m.message)
+		}
+		m, _ = update(t, m, ctrl('u'))
+		m = typeKeys(t, m, "hubUrl")
+		m, _ = update(t, m, enter)
+		if m.cedit == nil || m.cedit.naming || !strings.Contains(m.cedit.label, "· hubUrl") {
+			t.Fatalf("then asks for the value: %+v", m.cedit)
+		}
+		m = typeKeys(t, m, "https://crm.example")
+		m, _ = update(t, m, enter)
+		if v := m.tab().ed.Value(); !strings.Contains(v, `SET meta = jsonb_set(meta, ARRAY['hubUrl'], '"https://crm.example"'::jsonb, true)`) ||
+			!strings.Contains(v, `meta #> ARRAY['hubUrl'] IS NULL;`) {
+			t.Errorf("edits tab:\n%s", v)
 		}
 	})
 }

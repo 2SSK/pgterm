@@ -72,3 +72,46 @@ func TestJSONSet(t *testing.T) {
 		t.Error("a NULL document has no keys")
 	}
 }
+
+// TestJSONAdd: a new key is created with jsonb_set, and only while it is
+// still missing; the path is checked against the document first.
+func TestJSONAdd(t *testing.T) {
+	tables := map[uint32]db.Table{1: {Name: "public.orders", Kind: 'r', Key: []int16{1},
+		Columns: map[int16]db.Column{1: {Name: "id"}, 2: {Name: "meta"}}}}
+	res := db.Result{Columns: []string{"id", "meta"}, Sources: []db.Source{{Table: 1, Column: 1}, {Table: 1, Column: 2}}}
+	target, err := Check(res, tables, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	row := [][]byte{[]byte("7"), []byte(`{"channel": "web", "hub": {"appId": null}, "tags": ["x"]}`)}
+
+	sql, err := JSONAdd(target, row, "hubUrl", `"https://crm.example"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := ExpectOneRow + "\n" +
+		"UPDATE ONLY public.orders\n" +
+		"   SET meta = jsonb_set(meta, ARRAY['hubUrl'], '\"https://crm.example\"'::jsonb, true)\n" +
+		" WHERE id = '7'\n" +
+		"   AND meta #> ARRAY['hubUrl'] IS NULL;"
+	if sql != want {
+		t.Errorf("got\n%s\nwant\n%s", sql, want)
+	}
+	if sql, err := JSONAdd(target, row, "hub.slug", `"x"`); err != nil || !strings.Contains(sql, "ARRAY['hub', 'slug']") {
+		t.Errorf("nested: %v\n%s", err, sql)
+	}
+
+	for name, want := range map[string]string{
+		"channel":      "channel exists: pick it in the list",
+		"hub.appId":    "hub.appId exists: pick it in the list",
+		"tags.x":       "tags is not an object",
+		"nope.x":       "nope does not exist",
+		"":             "name the key",
+		"hub..x":       "name the key",
+		"channel.deep": "channel is not an object",
+	} {
+		if _, err := JSONAdd(target, row, name, `1`); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: %v, want %q", name, err, want)
+		}
+	}
+}

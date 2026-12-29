@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -14,7 +15,7 @@ import (
 	"github.com/2SSK/pgterm/internal/edit"
 )
 
-// cellEdit is the window that changes one cell (e in the results). It only
+// cellEdit is the window that changes one cell (c in the results). It only
 // writes an UPDATE into the edits tab; running it is up to the user, with
 // pgterm's usual read-only and transaction rules.
 type cellEdit struct {
@@ -27,6 +28,10 @@ type cellEdit struct {
 	// edits the whole value.
 	path edit.Path
 	old  string
+	// A new key of a jsonb value: naming while its name is typed, then
+	// added is the name and the box takes its value.
+	naming bool
+	added  string
 }
 
 // jsonPicker chooses which place of a jsonb value to edit (c on a jsonb
@@ -39,8 +44,12 @@ type jsonPicker struct {
 	pick   picker
 }
 
-// wholeValue is the picker item that edits the whole jsonb value.
-const wholeValue = "*"
+// wholeValue and newKey are the picker items that edit the whole jsonb
+// value and add a key to it.
+const (
+	wholeValue = "*"
+	newKey     = "+"
+)
 
 // editCheckedMsg ends the catalog lookup that proves a cell editable.
 type editCheckedMsg struct {
@@ -108,7 +117,10 @@ func (m *Model) editChecked(msg editCheckedMsg) tea.Cmd {
 	}
 	label := msg.target.Table + "." + msg.target.Column + " · " + strings.Join(keys, ", ")
 	if msg.cur.col < len(t.result.Types) && t.result.Types[msg.cur.col] == "jsonb" && row[msg.target.Col] != nil {
-		if nodes, err := edit.Nodes(row[msg.target.Col]); err == nil && len(nodes) > 0 {
+		// An object opens the picker even with no keys yet: (new key) adds
+		// its first one.
+		doc := row[msg.target.Col]
+		if nodes, err := edit.Nodes(doc); err == nil && (len(nodes) > 0 || bytes.HasPrefix(bytes.TrimSpace(doc), []byte("{"))) {
 			return m.openJSONPicker(msg.target, row, label, nodes)
 		}
 	}
@@ -137,7 +149,10 @@ func (m *Model) openJSONPicker(target edit.Target, row [][]byte, label string, n
 	p.details = true
 	// The whole-value row describes itself rather than repeating the
 	// document, which would match every filter.
-	items := []pickItem{{id: wholeValue, label: "(whole value)", note: "replace the whole document", detail: "Edit the whole value as one JSON text."}}
+	items := []pickItem{
+		{id: wholeValue, label: "(whole value)", note: "replace the whole document", detail: "Edit the whole value as one JSON text."},
+		{id: newKey, label: "(new key)", note: "add a key", detail: "Name a key the document lacks (hubUrl, or hub.slug inside an object), then give its value."},
+	}
 	for i, n := range nodes {
 		items = append(items, pickItem{id: fmt.Sprint(i), label: n.Path.Show(), note: n.Value, detail: n.Path.Show() + " = " + n.Value})
 	}
@@ -159,15 +174,21 @@ func (m *Model) jsonPickerKey(k tea.KeyPressMsg) tea.Cmd {
 			return nil
 		}
 		m.jpick = nil
-		if it.id == wholeValue {
+		switch it.id {
+		case wholeValue:
 			return m.openCellEdit(j.target, j.row, j.label, nil, string(j.row[j.target.Col]), false)
+		case newKey:
+			cmd := m.openCellEdit(j.target, j.row, j.label+" · new key", nil, "", false)
+			m.cedit.naming = true
+			m.cedit.input.Placeholder = "the key's name: hubUrl, or hub.slug inside an object"
+			return cmd
 		}
 		var i int
 		_, _ = fmt.Sscan(it.id, &i)
 		n := j.nodes[i]
 		return m.openCellEdit(j.target, j.row, j.label, n.Path, n.Value, false)
 	case "ctrl+x":
-		if !ok || it.id == wholeValue {
+		if !ok || it.id == wholeValue || it.id == newKey {
 			return nil
 		}
 		var i int
@@ -191,6 +212,9 @@ func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
 		m.cedit = nil
 		return nil
 	case "ctrl+n":
+		if c.naming {
+			return nil
+		}
 		if c.path != nil { // inside a document, null is JSON's
 			c.input.SetValue("null")
 			c.input.CursorEnd()
@@ -199,6 +223,10 @@ func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
 		c.null = !c.null
 		return nil
 	case "enter":
+		if c.naming {
+			m.nameKey()
+			return nil
+		}
 		var value []byte
 		if !c.null {
 			value = []byte(c.input.Value())
@@ -207,9 +235,12 @@ func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
 			sql string
 			err error
 		)
-		if c.path != nil {
+		switch {
+		case c.added != "":
+			sql, err = edit.JSONAdd(c.target, c.row, c.added, edit.JSONValue(c.input.Value()))
+		case c.path != nil:
 			sql, err = edit.JSONSet(c.target, c.row, c.path, c.old, edit.JSONValue(c.input.Value()))
-		} else {
+		default:
 			sql, err = edit.Update(c.target, c.row, value)
 		}
 		switch {
@@ -229,6 +260,25 @@ func (m *Model) cellEditKey(k tea.KeyPressMsg) tea.Cmd {
 	c.null = false // typing a value means a value
 	cmd := updateInput(&c.input, k)
 	return cmd
+}
+
+// nameKey takes the name typed for a new jsonb key: a name the document
+// already has, or a path through something that is not an object, is
+// refused and the box stays open to fix it; a good one turns the box to the
+// key's value.
+func (m *Model) nameKey() {
+	c := m.cedit
+	name := strings.TrimSpace(c.input.Value())
+	if _, err := edit.JSONAdd(c.target, c.row, name, "null"); err != nil {
+		m.message = m.st.err.Render(err.Error())
+		return
+	}
+	m.message = ""
+	c.naming, c.added = false, name
+	c.path = edit.Path(strings.Split(name, "."))
+	c.label = strings.TrimSuffix(c.label, " · new key") + " · " + c.path.Show()
+	c.input.SetValue("")
+	c.input.Placeholder = "a JSON value; plain text becomes a string"
 }
 
 // writeEdit appends sql to the edits tab and puts the cursor on it, so ⏎
