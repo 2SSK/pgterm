@@ -57,9 +57,11 @@ cancels.
 
 ## Editing a cell
 
-`e` on a cell opens a box with its value. `⏎` writes an `UPDATE` into the
-**edits** tab with the cursor on it; nothing is sent yet. Read it, then
-`space m`, `⏎`, and `:commit` or `:rollback`.
+`c` on a cell, in the sheet or in the cell opened with `⏎`, opens a box
+with its value. `⏎` writes an `UPDATE` into the **edits** tab with the
+cursor on it; nothing is sent yet. Read it, then `:rw`, `⏎`, and `:commit`
+or `:rollback`. The hint line in the edits tab says which of these comes
+next.
 
 ```sql
 -- pgterm edit: expects 1 row; the last condition is the value you saw
@@ -76,7 +78,7 @@ UPDATE ONLY public.orders
   meanwhile is left alone (`UPDATE 0`). Anything but `UPDATE 1` is reported
   while you can still `:rollback`.
 - `ctrl+n` sets NULL; an unchanged value writes nothing.
-- **On a `jsonb` cell**, `e` first lists every key and element (`ship.city`,
+- **On a `jsonb` cell**, `c` first lists every key and element (`ship.city`,
   `tags[1]`) and `(whole value)`. The `UPDATE` changes only the chosen one
   with `jsonb_set` (`ctrl+x` removes it with `#-`), so other keys changed
   meanwhile are kept.

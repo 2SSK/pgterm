@@ -276,7 +276,7 @@ commit system.
 
 ### Decisions
 
-- **An edit becomes SQL in the editor, never a silent write.** `e` on a cell
+- **An edit becomes SQL in the editor, never a silent write.** `c` on a cell
   writes an `UPDATE` into the **edits** tab and puts the cursor on it. The
   "preview" is the editor; the "commit" is the transaction you already
   know: a READ session refuses it, `:rw` allows it, it runs inside a
@@ -306,7 +306,7 @@ keeps them with every result. Probed on a real server:
 | a self-join | the same table and column twice | ambiguous: refused |
 | `o.id AS order_id` | the real column | matched by number, not name |
 
-**2. The catalog** (`db.Tables`). When you press `e`, one query reads, for
+**2. The catalog** (`db.Tables`). When you press `c`, one query reads, for
 the tables in the result: the kind (`relkind`), the primary-key columns
 (`pg_index.indisprimary`), and each column's name and whether it is
 generated. Names come back through `quote_ident`, so keywords and odd
@@ -377,7 +377,7 @@ open).
   row changed meanwhile is left alone (`UPDATE 0`);
 - `db` live test for the catalog lookup: composite key, quoted names, a
   generated column, a table without a key, a view;
-- `tui` tests: `e` → window → edits tab with the cursor on the `UPDATE`, a
+- `tui` tests: `c` → window → edits tab with the cursor on the `UPDATE`, a
   second edit below the first, refusals with their reason, unchanged values,
   and the warning after `UPDATE 0` or `UPDATE 3`.
 
@@ -389,7 +389,7 @@ changing a key. Writing the whole document back has a cost: two people
 changing different keys of the same row overwrite each other. So on a
 `jsonb` cell pgterm changes only the key you chose.
 
-- **The picker** (`e` on a `jsonb` cell) lists `(whole value)` and every
+- **The picker** (`c` on a `jsonb` cell) lists `(whole value)` and every
   place in the document, in its order: object members and array elements,
   nested ones after their parent, shown as `ship.city`, `tags[1]`, with
   their JSON. The document is read into an ordered tree (`edit.Nodes`), so
