@@ -39,6 +39,7 @@ var leaderKeys = []leaderKey{
 	{"ff", "format", func(m *Model, _ bool) tea.Cmd { m.format(); return nil }},
 	{"ee", "connections", func(m *Model, _ bool) tea.Cmd { return m.openConnWindow() }},
 	{"r", "runbooks", func(m *Model, _ bool) tea.Cmd { return m.openRunbooks() }},
+	{"s", "scripts", func(m *Model, _ bool) tea.Cmd { return m.openScripts() }},
 	{"a", "processes", func(m *Model, _ bool) tea.Cmd { return m.openActivity() }},
 	{"m", "read/write", func(m *Model, _ bool) tea.Cmd { return m.setAccess(!m.write) }},
 }

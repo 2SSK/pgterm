@@ -65,6 +65,8 @@ type Editor struct {
 	mode   Mode
 	anchor pos // visual selection start
 
+	commentMark string // gc's line comment; "" is SQL's --
+
 	vim vimState
 
 	undo    []snapshot
@@ -108,6 +110,17 @@ func New() Editor {
 	e := Editor{buf: newBuffer(""), width: 1, height: 1, focused: true, now: time.Now}
 	e.SetStyles(DefaultStyles())
 	return e
+}
+
+// SetComment sets what gc puts before a line: "--" for SQL (the
+// default), "#" for a shell script.
+func (e *Editor) SetComment(prefix string) { e.commentMark = prefix }
+
+func (e *Editor) commentPrefix() string {
+	if e.commentMark == "" {
+		return "--"
+	}
+	return e.commentMark
 }
 
 func (e *Editor) SetSize(width, height int) {

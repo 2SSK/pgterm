@@ -76,3 +76,20 @@ func TestHighlighter(t *testing.T) {
 		t.Errorf("pieces no longer in the buffer must be forgotten: %d cached", len(h.cache))
 	}
 }
+
+// TestHighlightBash: a script is coloured as bash, not as SQL.
+func TestHighlightBash(t *testing.T) {
+	src := "# settings\nif [[ $mode == try ]]; then\n  echo 'select 1'\nfi\n"
+	got := map[string]Kind{}
+	for _, s := range HighlightBash(src) {
+		got[src[s.Start:s.End]] = s.Kind
+	}
+	for text, k := range map[string]Kind{"# settings": Comment, "if": Keyword, "'select 1'": String, "$mode": Variable, "fi": Keyword} {
+		if got[text] != k {
+			t.Errorf("%q: kind %v, want %v (all: %v)", text, got[text], k, got)
+		}
+	}
+	if _, ok := got["select"]; ok {
+		t.Error("SQL keywords inside bash are not SQL")
+	}
+}

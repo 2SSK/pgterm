@@ -49,18 +49,14 @@ func TestShellCommand(t *testing.T) {
 }
 
 // TestShellExec: the shell runs in the scripts folder with the session's
-// environment; a command runs in sh and waits for ⏎ so its output can be
-// read before pgterm comes back.
+// environment, on a cleared screen under the banner.
 func TestShellExec(t *testing.T) {
-	env := []string{"PGHOST=h", "PGDATABASE=app"}
-	c := shellExec("", env, "/scripts", "local · me@h/app · READ")
-	if c.Dir != "/scripts" || !strings.Contains(strings.Join(c.Env, "\n"), "PGDATABASE=app") ||
-		!strings.Contains(strings.Join(c.Env, "\n"), "PGTERM_SHELL=local · me@h/app · READ") {
+	c := shellExec([]string{"PGHOST=h", "PGDATABASE=app"}, "/scripts", "local · me@h/app · READ")
+	env := strings.Join(c.Env, "\n")
+	if c.Dir != "/scripts" || !strings.Contains(env, "PGDATABASE=app") || !strings.Contains(env, "PGTERM_SHELL=local · me@h/app · READ") {
 		t.Errorf("interactive: %v %v", c.Dir, c.Env)
 	}
-	c = shellExec("./every-database.sh 'app%' check.sql", env, "/scripts", "x")
-	script := strings.Join(c.Args, " ")
-	if c.Path != "/bin/sh" || !strings.Contains(script, "./every-database.sh 'app%' check.sql") || !strings.Contains(script, "read") {
-		t.Errorf("command: %v", c.Args)
+	if !strings.Contains(strings.Join(c.Args, " "), `\033[2J`) {
+		t.Errorf("the screen is not cleared: %v", c.Args)
 	}
 }

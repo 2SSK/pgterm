@@ -27,12 +27,20 @@ type Span struct {
 	Kind       Kind
 }
 
-var lexer = lexers.Get("postgresql")
+var (
+	lexer     = lexers.Get("postgresql")
+	bashLexer = lexers.Get("bash")
+)
 
 // Highlight colours SQL with chroma's PostgreSQL lexer. Adjacent tokens of
 // the same kind merge into one span. It never fails: on a lexer error it
 // returns what it has so far.
-func Highlight(src string) (spans []Span) {
+func Highlight(src string) []Span { return highlight(lexer, src) }
+
+// HighlightBash colours a script with chroma's bash lexer, in the same kinds.
+func HighlightBash(src string) []Span { return highlight(bashLexer, src) }
+
+func highlight(lexer chroma.Lexer, src string) (spans []Span) {
 	defer func() {
 		_ = recover() // chroma's iterator panics if lexing fails mid-stream
 	}()

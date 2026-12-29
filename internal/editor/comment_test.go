@@ -110,3 +110,19 @@ func TestParagraphObject(t *testing.T) {
 		})
 	}
 }
+
+// TestCommentPrefix: a script tab comments with #, as bash does.
+func TestCommentPrefix(t *testing.T) {
+	for _, tt := range []struct{ text, keys, want string }{
+		{"echo hi", "gcc", "# echo hi"},
+		{"  # echo hi", "gcc", "  echo hi"},
+		{"a\nb", "gcj", "# a\n# b"},
+	} {
+		e := newWith(tt.text)
+		e.SetComment("#")
+		keys(t, e, tt.keys)
+		if got := e.Value(); got != tt.want {
+			t.Errorf("%q %s: got %q, want %q", tt.text, tt.keys, got, tt.want)
+		}
+	}
+}

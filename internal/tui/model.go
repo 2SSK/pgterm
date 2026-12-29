@@ -76,6 +76,7 @@ type tab struct {
 	name     string
 	saved    string // slug of the saved query this tab is linked to
 	runbook  string // or the path of the runbook file it edits
+	script   string // or the path of the script (.sh) or SQL file it edits
 	savedSQL string // its text as last saved
 
 	hl      *sqltext.Highlighter
@@ -168,6 +169,11 @@ type Model struct {
 	rbDir     string          // runbook files; "" for none
 	scripts   string          // :sh's folder; "" for none
 	shell     *Shell          // :sh has the terminal; closed when it exits
+	script    *scriptRun      // the script or :sh command in an output pane
+	swin      listWindow      // the scripts window (space s)
+	tplwin    listWindow      // :script name asks which template
+	tplName   string          // the name :script was given
+	scriptAsk *scriptSpec     // in WRITE, a script waits for y/n
 	rbLogDir  string          // where runbook logs go
 
 	index      *complete.Index // the catalog for completion; nil until read
@@ -257,7 +263,7 @@ func New(d database, o Options) Model {
 		store: o.Store, lib: o.Library, saveAfter: saveDelay, tx: db.TxIdle,
 		relative: o.RelativeNumber, escape: o.InsertEscape,
 		sw: o.Switch, conns: o.Connections, connName: o.ConnectionName, win: newConnWindow(), help: newHelpWindow(), qwin: newQueriesWindow(), rowLimit: o.RowLimit, hwin: newHistoryWindow(), act: newActivityWindow(), hist: o.History,
-		rbwin: newRunbooksWindow(), rbDir: o.Runbooks, rbLogDir: o.RunbookLogs, scripts: o.Scripts, compHidden: -1,
+		rbwin: newRunbooksWindow(), rbDir: o.Runbooks, rbLogDir: o.RunbookLogs, scripts: o.Scripts, swin: newScriptsWindow(), tplwin: newTemplatesWindow(), compHidden: -1,
 		connStore: o.ConnStore,
 	}
 	m.restore(o.Workspace)
@@ -281,6 +287,14 @@ func (m *Model) restore(ws workspace.Workspace) {
 				m.tab().runbook, m.tab().savedSQL = t.Runbook, string(data)
 			}
 		}
+		if t.Script != "" {
+			if data, err := os.ReadFile(t.Script); err == nil {
+				m.tab().script, m.tab().savedSQL = t.Script, string(data)
+				if m.tab().bash() {
+					m.tab().ed.SetComment("#")
+				}
+			}
+		}
 	}
 	if len(m.tabs) == 0 {
 		m.openTab(0, "")
@@ -292,7 +306,7 @@ func (m *Model) restore(ws workspace.Workspace) {
 func (m Model) Workspace() workspace.Workspace {
 	ws := workspace.Workspace{Current: m.cur}
 	for _, t := range m.tabs {
-		ws.Tabs = append(ws.Tabs, workspace.Tab{Name: t.name, SQL: t.ed.Value(), Saved: t.saved, Runbook: t.runbook})
+		ws.Tabs = append(ws.Tabs, workspace.Tab{Name: t.name, SQL: t.ed.Value(), Saved: t.saved, Runbook: t.runbook, Script: t.script})
 	}
 	return ws
 }
@@ -457,8 +471,17 @@ func (m *Model) update(msg tea.Msg) tea.Cmd {
 	case shellReadyMsg:
 		cmd = m.shellReady(msg)
 
+	case scriptStartMsg:
+		cmd = m.scriptStart(msg)
+
+	case scriptOutputMsg:
+		cmd = m.scriptOutput(msg)
+
 	case shellDoneMsg:
 		m.shellDone(msg)
+
+	case scriptSavedMsg:
+		cmd = m.scriptSaved(msg)
 
 	case switchedMsg:
 		cmd = m.switched(msg)
@@ -549,8 +572,20 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 	if m.cmdActive {
 		return m.cmdKey(k)
 	}
+	if m.script != nil && m.script.answering {
+		return m.answerKey(k)
+	}
 	if m.copyAsk != nil {
 		return m.copyAskKey(k.String())
+	}
+	if m.scriptAsk != nil {
+		return m.scriptAskKey(k)
+	}
+	if m.tplwin.open {
+		return m.templatesKey(k)
+	}
+	if m.swin.open {
+		return m.scriptsKey(k)
 	}
 	if m.ask != nil {
 		return m.askKey(k)
@@ -622,6 +657,14 @@ func (m *Model) key(k tea.KeyPressMsg) tea.Cmd {
 		return m.run()
 	}
 	if m.focus == paneOutput {
+		if m.scriptShown() {
+			if !m.script.summary {
+				return m.scriptKey(k.String())
+			}
+			if cmd, used := m.summaryKey(k.String()); used {
+				return cmd
+			}
+		}
 		return m.outputKey(k.String())
 	}
 	if k.String() == "ctrl+j" {
@@ -695,6 +738,9 @@ func (m *Model) confirmClose(key string) tea.Cmd {
 // ctrlS saves a tab that is already a saved query; a new one first asks for
 // a name on the command line, suggesting the tab's own.
 func (m *Model) ctrlS() tea.Cmd {
+	if m.tab().script != "" {
+		return m.saveScript(false)
+	}
 	if m.tab().runbook != "" {
 		return m.saveRunbook(false)
 	}
@@ -769,6 +815,9 @@ func (m *Model) tabKey(key string, typing bool) bool {
 // interrupt is Ctrl+C: cancel the running query, else quit as :q does.
 func (m *Model) interrupt() tea.Cmd {
 	switch {
+	case m.scriptRunning() && (!m.running || m.runningTab != m.tab().id):
+		m.stopScript()
+		return nil
 	case m.running && m.runningTab != 0:
 		m.message = "Cancelling…"
 		d := m.db
@@ -797,6 +846,11 @@ func (m *Model) quit(force bool) tea.Cmd {
 		m.message = m.st.err.Render("Open transaction: :commit or :rollback first (:qa! quits anyway).")
 		return nil
 	}
+	if m.scriptRunning() && !force {
+		m.message = m.st.err.Render("A script is running: ctrl+c stops it (:qa! stops it and quits).")
+		return nil
+	}
+	m.endScript()
 	return tea.Quit
 }
 
@@ -842,6 +896,9 @@ func (m *Model) execute(line string) tea.Cmd {
 	case "qa!", "qall!":
 		return m.quit(true)
 	case "wq", "x":
+		if m.tab().script != "" {
+			return m.saveScript(true)
+		}
 		if m.tab().runbook != "" {
 			return m.saveRunbook(true)
 		}
@@ -864,6 +921,13 @@ func (m *Model) execute(line string) tea.Cmd {
 	case "tabc!", "tabclose!":
 		m.closeTab(true)
 	case "w", "w!":
+		if p := m.tab().script; p != "" {
+			if arg != "" {
+				m.message = m.st.err.Render("This tab is " + p + ": :w saves it there")
+				return nil
+			}
+			return m.saveScript(false)
+		}
 		if m.tab().runbook != "" {
 			if arg != "" {
 				m.message = m.st.err.Render("This tab is the runbook " + m.tab().runbook + ": :w saves it there")
@@ -879,8 +943,15 @@ func (m *Model) execute(line string) tea.Cmd {
 		return m.exportResult(arg, name == "export!")
 	case "copy":
 		return m.copyCommand(arg)
+	case "script":
+		return m.newScript(arg)
+	case "scripts":
+		return m.openScripts()
 	case "sh":
-		return m.openShell(arg)
+		if arg != "" {
+			return m.runScript(scriptSpec{title: ansi.Truncate(arg, 30, "…"), name: "/bin/sh", args: []string{"-c", arg}})
+		}
+		return m.openShell()
 	case "ws", "ws!":
 		return m.saveStatement(arg, name == "ws!")
 	case "fmt", "format":
@@ -1020,9 +1091,12 @@ func txTick() tea.Cmd {
 
 // dirty reports a tab whose SQL is not saved as a query, or has changed
 // since: the dot in the tab bar. Empty tabs are never dirty.
+// bash reports a tab that holds a shell script, not SQL.
+func (t tab) bash() bool { return strings.HasSuffix(t.script, ".sh") }
+
 func (t tab) dirty() bool {
 	v := t.ed.Value()
-	return strings.TrimSpace(v) != "" && (t.saved == "" && t.runbook == "" || v != t.savedSQL)
+	return strings.TrimSpace(v) != "" && (t.saved == "" && t.runbook == "" && t.script == "" || v != t.savedSQL)
 }
 
 // closeTab closes the current tab; a dirty one asks first unless forced.
@@ -1141,7 +1215,11 @@ func (m *Model) layout() {
 		t.ed.SetFocused(i == m.cur && m.focus == paneEditor && !m.cmdActive)
 		if v := t.ed.Value(); i == m.cur && v != t.hlSrc {
 			t.hlSrc, t.tokens = v, nil
-			for _, s := range t.hl.Spans(v) {
+			spans := t.hl.Spans
+			if t.bash() {
+				spans = sqltext.HighlightBash
+			}
+			for _, s := range spans(v) {
 				t.tokens = append(t.tokens, editor.Token{Start: s.Start, End: s.End, Kind: int(s.Kind)})
 			}
 		}
@@ -1248,7 +1326,12 @@ func (m *Model) metaCommand(sql string, statements int) (query string, isMeta bo
 
 // run starts the target SQL off the event loop. One connection means one
 // query at a time, across all tabs.
-func (m *Model) run() tea.Cmd { return m.runLimit(m.rowLimit) }
+func (m *Model) run() tea.Cmd {
+	if strings.HasSuffix(m.tab().script, ".sh") {
+		return m.runScriptTab()
+	}
+	return m.runLimit(m.rowLimit)
+}
 
 // runLimit runs the statement under the cursor (or the selection), keeping
 // at most limit rows; :all runs it with no limit.
@@ -1262,6 +1345,13 @@ func (m *Model) runLimit(limit int) tea.Cmd {
 	sql, n := m.target()
 	if n == 0 {
 		return nil
+	}
+	if m.scriptShown() {
+		if m.scriptRunning() {
+			m.message = m.st.err.Render("A script runs in this tab's results: run queries in another tab (space to).")
+			return nil
+		}
+		m.script = nil
 	}
 	typed := strings.TrimSpace(sql)
 	sql, isMeta, metaCmd, done := m.metaCommand(sql, n)
@@ -1333,6 +1423,12 @@ func (m Model) hint() string {
 	}
 	t := m.tabs[m.cur]
 	switch mode := t.ed.Mode(); {
+	case m.scriptShown() && m.scriptRunning() && m.script.partial != "" && !m.script.answering:
+		return "the script waits for input: ctrl+j, then i answers · ctrl+c stops it"
+	case m.scriptShown() && m.focus == paneOutput && !m.script.summary:
+		return "j k scroll · G follow · tab summary · i answers · ctrl+c stops · esc editor"
+	case m.scriptShown() && m.focus == paneOutput:
+		return "hjkl move · tab output · o its lines · y copy · Y row · :export · esc editor"
 	case m.rb != nil && m.focus == paneEditor:
 		return "n next step · u undo the last · C commit · A abort · ctrl+j results · ctrl+c cancels a step"
 	case m.focus == paneOutput:
@@ -1362,6 +1458,8 @@ func (m Model) output(width, height int) string {
 		return m.st.dim.Render(fmt.Sprintf("running… %.1fs", time.Since(m.started).Seconds()))
 	case t.err != nil:
 		return m.st.err.Render(errorText(t.err))
+	case m.scriptShown() && !m.script.summary:
+		return m.scriptPane(width, height)
 	case len(t.result.Columns) > 0 && m.record:
 		return m.st.recordView(t.result, t.grid, width, height)
 	case len(t.result.Columns) > 0:
@@ -1401,7 +1499,7 @@ func errorText(err error) string {
 func (m Model) highlight() editor.Highlight {
 	ed := m.tabs[m.cur].ed
 	tokens := m.tabs[m.cur].tokens
-	if _, _, sel := ed.Selection(); sel {
+	if _, _, sel := ed.Selection(); sel || m.tabs[m.cur].bash() {
 		return editor.Highlight{Tokens: tokens}
 	}
 	stmts := sqltext.Split(ed.Value())
@@ -1478,6 +1576,9 @@ func (m Model) statusLine() string {
 // then the access mode. Each state is a word, never colour alone.
 func (m Model) accessText() string {
 	s := ""
+	if m.scriptRunning() {
+		s = m.st.write.Render("▶ "+m.script.spec.title) + " "
+	}
 	switch m.tx {
 	case db.TxOpen:
 		d := time.Since(m.txStart).Truncate(time.Second)
@@ -1548,6 +1649,12 @@ func (m Model) View() tea.View {
 	}
 	if m.rbwin.open {
 		overlay(m.listBox(m.rbwin, "Delete "+filepath.Base(m.rbwin.deleting)+"?"), -1, 0)
+	}
+	if m.swin.open {
+		overlay(m.listBox(m.swin, "Delete "+filepath.Base(m.swin.deleting)+"?"), -1, 0)
+	}
+	if m.tplwin.open {
+		overlay(m.listBox(m.tplwin, ""), -1, 0)
 	}
 	if m.act.open {
 		overlay(m.activityBox())

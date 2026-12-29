@@ -25,16 +25,16 @@ type Shell struct {
 // tunnel may have to be dialled).
 type shellReadyMsg struct {
 	shell Shell
-	cmd   string
 	err   error
 }
 
 // shellDoneMsg ends :sh: the shell exited and pgterm has the terminal back.
 type shellDoneMsg struct{ err error }
 
-// openShell is :sh [command]: your shell, or one command, with the
-// session's connection already set: read-only while the session is READ.
-func (m *Model) openShell(command string) tea.Cmd {
+// openShell is :sh: your shell, full screen, with the session's
+// connection already set: read-only while the session is READ. (:sh
+// command runs in the output pane instead: runScript.)
+func (m *Model) openShell() tea.Cmd {
 	switch {
 	case m.sw == nil:
 		m.message = m.st.err.Render(":sh is not available here.")
@@ -50,7 +50,7 @@ func (m *Model) openShell(command string) tea.Cmd {
 	m.message = "Opening a shell…"
 	return func() tea.Msg {
 		sh, err := sw.Shell(context.Background(), readOnly)
-		return shellReadyMsg{shell: sh, cmd: command, err: err}
+		return shellReadyMsg{shell: sh, err: err}
 	}
 }
 
@@ -73,7 +73,7 @@ func (m *Model) shellReady(msg shellReadyMsg) tea.Cmd {
 	banner := fmt.Sprintf("pgterm shell · %s · %s · exit returns to pgterm", m.label, mode)
 	m.shell = &msg.shell
 	m.message = ""
-	return tea.ExecProcess(shellExec(msg.cmd, msg.shell.Env, m.scripts, banner), func(err error) tea.Msg {
+	return tea.ExecProcess(shellExec(msg.shell.Env, m.scripts, banner), func(err error) tea.Msg {
 		return shellDoneMsg{err: err}
 	})
 }
@@ -93,26 +93,21 @@ func (m *Model) shellDone(msg shellDoneMsg) {
 	}
 }
 
-// shellExec is the process :sh runs: your $SHELL, or one command in sh that
-// waits for ⏎ so its output can be read before pgterm takes the screen back.
-func shellExec(command string, env []string, dir, banner string) *exec.Cmd {
-	env = append(append(os.Environ(), env...), "PGTERM_SHELL="+banner)
-	var c *exec.Cmd
-	if command == "" {
-		user := os.Getenv("SHELL")
-		if user == "" {
-			user = "/bin/sh"
-		}
-		c = exec.Command("/bin/sh", "-c", `printf '%s\n' "$PGTERM_SHELL"; exec "$0"`, user)
-	} else {
-		c = exec.Command("/bin/sh", "-c", command+"\n"+`s=$?; printf '\n[exit %s] ⏎ returns to pgterm ' "$s"; read -r _`)
+// shellExec is the process :sh runs: your $SHELL, on a cleared screen
+// under a banner, so it never looks like the shell before it.
+func shellExec(env []string, dir, banner string) *exec.Cmd {
+	user := os.Getenv("SHELL")
+	if user == "" {
+		user = "/bin/sh"
 	}
-	c.Env, c.Dir = env, dir
+	c := exec.Command("/bin/sh", "-c", `printf '\033[H\033[2J%s\n' "$PGTERM_SHELL"; exec "$0"`, user)
+	c.Env = append(append(os.Environ(), env...), "PGTERM_SHELL="+banner)
+	c.Dir = dir
 	return c
 }
 
 // seedScripts makes the scripts folder, private, with the every-database
-// template, the first time.
+// template and its SQL, the first time.
 func seedScripts(dir string) error {
 	if _, err := os.Stat(dir); err == nil {
 		return nil
@@ -120,5 +115,14 @@ func seedScripts(dir string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("scripts folder: %w", err)
 	}
-	return os.WriteFile(filepath.Join(dir, "every-database.sh"), templates.EveryDatabase, 0o700)
+	for _, name := range []string{"every-database.sh", "every-database.sql"} {
+		data, err := templates.Scripts.ReadFile("scripts/" + name)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), data, 0o700); err != nil {
+			return fmt.Errorf("scripts folder: %w", err)
+		}
+	}
+	return nil
 }

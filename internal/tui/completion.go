@@ -114,7 +114,7 @@ func (m *Model) completionKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 // opens on a typed word or after a dot; ctrl+space opens it on nothing.
 func (m *Model) suggest(k tea.KeyPressMsg) {
 	t := m.tab()
-	if m.index == nil || m.focus != paneEditor || t.ed.Mode() != editor.Insert {
+	if m.index == nil || m.focus != paneEditor || t.ed.Mode() != editor.Insert || t.bash() {
 		m.comp = nil
 		return
 	}

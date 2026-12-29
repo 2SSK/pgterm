@@ -519,8 +519,8 @@ func (e *Editor) apply(op string, sp span) Action {
 	return None
 }
 
-// comment toggles "-- " line comments on rows from..to, as Neovim's gc
-// does: when every non-blank line is already commented it uncomments them,
+// comment toggles line comments (SetComment's prefix, "--" for SQL) on rows
+// from..to, as Neovim's gc does: when every non-blank line is already commented it uncomments them,
 // otherwise it comments each non-blank line at the range's shallowest
 // indent. Blank lines are left as they are.
 func (e *Editor) comment(from, to int) {
@@ -532,7 +532,7 @@ func (e *Editor) comment(from, to int) {
 		}
 		n := firstNonBlank(l)
 		indent, any = min(indent, n), true
-		all = all && strings.HasPrefix(string(l[n:]), "--")
+		all = all && strings.HasPrefix(string(l[n:]), e.commentPrefix())
 	}
 	if !any {
 		return
@@ -545,13 +545,13 @@ func (e *Editor) comment(from, to int) {
 		}
 		if all {
 			n := firstNonBlank(l)
-			rest := l[n+2:]
+			rest := l[n+len([]rune(e.commentPrefix())):]
 			if len(rest) > 0 && rest[0] == ' ' {
 				rest = rest[1:]
 			}
 			e.buf.lines[i] = append(append([]rune{}, l[:n]...), rest...)
 		} else {
-			e.buf.lines[i] = append(append(append([]rune{}, l[:indent]...), []rune("-- ")...), l[indent:]...)
+			e.buf.lines[i] = append(append(append([]rune{}, l[:indent]...), []rune(e.commentPrefix()+" ")...), l[indent:]...)
 		}
 	}
 	e.cur = pos{from, firstNonBlank(e.buf.lines[from])}

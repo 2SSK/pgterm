@@ -17,7 +17,8 @@ var bindings = []binding{
 	{"Run", `\dt \d name`, "psql meta-commands", `Also \l \dv \dm \di \ds \dn \df \du, with psql patterns such as \dt public.ord*.`},
 	{"Run", `\x`, "Toggle the record view", "One row at a time, one column per line."},
 	{"Run", ":export f.csv", "Export the result shown", "Also .json, .md and .xlsx. Writes the rows in the grid, as shown: a result cut at row_limit is exported cut, and the message says so. Never replaces a file; :export! does. Files are private (0600)."},
-	{"Run", ":sh [command]", "A shell on this connection", "Your $SHELL, or one command, in ~/.config/pgterm/scripts with PGHOST, PGPORT, PGUSER, PGDATABASE and the password set (a private file, removed when it exits), through this connection's SSH tunnel: psql just works. Read-only while the session is READ. exit returns to pgterm. every-database.sh runs a SQL file in every matching database."},
+	{"Run", ":sh", "A shell on this connection", "Your $SHELL, full screen, in ~/.config/pgterm/scripts with PGHOST, PGPORT, PGUSER, PGDATABASE and the password set (a private file, removed when it exits), through this connection's SSH tunnel: psql just works. Read-only while the session is READ. exit returns to pgterm."},
+	{"Run", ":sh command", "Run one command in the output pane", "Same connection as :sh; its output streams into this tab's results area while pgterm stays usable. ctrl+c stops it."},
 	{"Run", ":copy", "Copy the result shown", "To the terminal clipboard (OSC 52): :copy asks c CSV · j JSON · m Markdown; :copy csv, :copy json and :copy md skip the question. Encoded as :export writes it. A result cut at row_limit is copied cut, and the message says so: :all first for every row."},
 	{"Run", `\copy`, "Stream rows to or from a file", `As in psql. \copy (select …) to 'out.csv' csv header streams every row into the file (never replaces one). \copy table from 'in.csv' csv header loads a file: refused in READ; in WRITE it runs in a transaction, so :commit keeps it and :rollback undoes it. Neither holds the rows in memory; ctrl+c cancels.`},
 
@@ -27,6 +28,7 @@ var bindings = []binding{
 	{"Session", "space ee", "Connections", `Also :conn or a bare \c. Tab shows this server's databases.`},
 	{"Session", "ctrl+r", "Show / hide the password", "In the connection form and the password window. Passwords are saved to the system keyring, never to config.toml."},
 	{"Session", "space a", "Live queries", "Also :activity. A live sheet of the server's processes (pid, type, state, duration, query, …) from a second connection, refreshing itself every 2 s; this pgterm is marked ●. Every column fits the window; hjkl move, ⏎ views a cell, x shows the whole process and its full query, y copies, t copies the query into a tab, c cancels a query, K ends a session (both ask y/n), / filters, tab shows every process."},
+	{"Session", "space s", "Scripts", "Also :scripts. Bash scripts and their SQL in ~/.config/pgterm/scripts: ⏎ runs a script, or opens a .sql; ctrl+e edits, ctrl+n creates one (also :script name, from a template: every-database, dump, empty), ctrl+x deletes. In a script tab, space w saves and checks it (bash -n); ⏎ saves and runs it, asking y/n in WRITE."},
 	{"Session", "space r", "Runbooks", "Also :runbook. In the list, ⏎ starts one, ctrl+e edits it in a tab (space w saves and checks it), ctrl+n creates one (also :runbook name), ctrl+x deletes it. Runs a .sql file from ~/.config/pgterm/runbooks step by step in one transaction (:rw first): n runs the next step, u undoes the last, C commits after you type commit, A or q aborts. A failing step is rolled back on its own; earlier steps stay. Logged in ~/.local/state/pgterm/runbooks."},
 	{"Session", `\c name`, "Switch database", "Same server and user; your tabs stay. Refused during a transaction."},
 
@@ -43,6 +45,8 @@ var bindings = []binding{
 	{"Results", "ctrl+j", "Go to the results", "ctrl+k or esc goes back to the editor."},
 	{"Results", "hjkl", "Move between cells", "Also the arrows, 0 $ gg G, ctrl+d ctrl+u."},
 	{"Results", "⏎", "Open the cell", "The whole value; JSON indented."},
+	{"Results", "i", "Answer a script", "In a running script's output: type a line for its stdin (yes, a name); ⏎ sends it, esc leaves. The hint says when it waits."},
+	{"Results", "tab", "Output or summary", "In a script's output: switch to the summary sheet (one row a database, from $PGTERM_RESULT) and back; o on a row jumps to that database's lines."},
 	{"Results", "c", "Edit the cell", "Also from the open cell (⏎). Writes an UPDATE into the edits tab, never runs it: read it, :rw, ⏎, then :commit. Only when the result proves the row: one table, its whole primary key in the result. ctrl+n in the edit box sets NULL. On a jsonb cell, pick one key first: it is changed with jsonb_set (ctrl+x removes it), so other keys changed meanwhile are kept; (new key) adds one, name then value."},
 	{"Results", "x", "Record view", ""},
 	{"Results", "y", "Copy the cell", "To the terminal clipboard (OSC 52)."},
