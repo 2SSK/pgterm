@@ -308,6 +308,8 @@ func (m *Model) canSwitch() bool {
 		m.message = m.st.err.Render("Switching is not available.")
 	case m.running:
 		m.message = m.st.err.Render("A query is running: wait or Ctrl+C, then switch.")
+	case m.bashRunning():
+		m.message = m.st.err.Render("Stop the bash run first (ctrl+c): it uses this session's connection.")
 	case m.tx != db.TxIdle:
 		m.message = m.st.err.Render("Open transaction: :commit or :rollback before switching.")
 	default:

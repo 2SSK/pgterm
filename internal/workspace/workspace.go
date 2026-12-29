@@ -17,7 +17,7 @@ type Tab struct {
 	SQL     string `json:"sql"`
 	Saved   string `json:"saved,omitempty"`   // the saved query this tab is linked to
 	Runbook string `json:"runbook,omitempty"` // or the runbook file it edits
-	Script  string `json:"script,omitempty"`  // or the script or SQL file it edits
+	Kind    string `json:"kind,omitempty"`    // "bash" for a bash tab; "" is SQL
 }
 
 type Workspace struct {

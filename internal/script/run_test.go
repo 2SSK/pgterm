@@ -1,6 +1,7 @@
 package script
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -48,25 +49,24 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// TestRunPrompt: an unfinished last line is the prompt; a line sent to
-// stdin answers it.
-func TestRunPrompt(t *testing.T) {
-	r := start(t, `printf 'Type yes: '; read -r a; echo "got $a"`)
-	timeout := time.After(10 * time.Second)
-	for asked := false; !asked; {
-		select {
-		case ev := <-r.Events():
-			asked = ev.Partial == "Type yes: "
-		case <-timeout:
-			t.Fatal("no prompt")
-		}
-	}
-	if err := r.Send("yes"); err != nil {
-		t.Fatal(err)
-	}
+// TestRunNoTerminal: a run has no stdin and no terminal, so nothing can
+// wait for input or prompt over pgterm's screen (psql asking a password).
+func TestRunNoTerminal(t *testing.T) {
+	r := start(t, `read -r a || echo eof; (echo x > /dev/tty) 2>/dev/null || echo notty`)
 	lines, _, end := collect(t, r)
-	if strings.Join(lines, "|") != "Type yes: got yes" || end.Exit != 0 {
+	if strings.Join(lines, "|") != "eof|notty" || end.Exit != 0 {
 		t.Errorf("lines = %q exit %d", lines, end.Exit)
+	}
+}
+
+// TestCheck: a syntax error is found before anything runs, with its line.
+func TestCheck(t *testing.T) {
+	if err := Check(context.Background(), "for db in a b; do\n  echo $db\ndone\n"); err != nil {
+		t.Errorf("valid: %v", err)
+	}
+	err := Check(context.Background(), "echo one\nfor db in a b; do\n  echo $db\n")
+	if err == nil || !strings.Contains(err.Error(), "line") {
+		t.Errorf("error = %v", err)
 	}
 }
 

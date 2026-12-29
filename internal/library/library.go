@@ -1,5 +1,6 @@
 // Package library keeps saved queries: one plain .sql file each, global to
-// all connections, in $XDG_CONFIG_HOME/pgterm/queries. Plain files can be
+// all connections, in $XDG_CONFIG_HOME/pgterm/queries. A name ending in .sh
+// is a bash tab's script, kept as that file beside them. Plain files can be
 // read, grepped, edited in any editor and kept in git.
 package library
 
@@ -52,7 +53,17 @@ func Slug(name string) string {
 	return strings.Trim(b.String(), "-.")
 }
 
-func (l Library) path(slug string) string { return filepath.Join(l.dir, slug+".sql") }
+// path is the file of a saved query (slug.sql) or bash script (slug, which
+// ends in .sh).
+func (l Library) path(slug string) string {
+	if IsBash(slug) {
+		return filepath.Join(l.dir, slug)
+	}
+	return filepath.Join(l.dir, slug+".sql")
+}
+
+// IsBash reports a saved name that is a bash script, not a query.
+func IsBash(slug string) bool { return strings.HasSuffix(slug, ".sh") }
 
 // File is where a saved query lives, for messages.
 func (l Library) File(slug string) string { return l.path(slug) }
@@ -116,6 +127,9 @@ func (l Library) List() ([]Entry, error) {
 	var out []Entry
 	for _, f := range files {
 		slug, ok := strings.CutSuffix(f.Name(), ".sql")
+		if !ok && IsBash(f.Name()) {
+			slug, ok = f.Name(), true
+		}
 		if !ok || f.IsDir() || strings.HasPrefix(f.Name(), ".") {
 			continue
 		}

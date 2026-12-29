@@ -98,7 +98,10 @@ func (m *Model) openQuery(slug string) {
 		m.openTab(m.cur+1, slug)
 	}
 	t := m.tab()
-	t.name, t.saved, t.savedSQL = slug, slug, sql
+	t.name, t.saved, t.savedSQL = strings.TrimSuffix(slug, ".sh"), slug, sql
+	if library.IsBash(slug) {
+		m.setKind(t, kindBash)
+	}
 	t.ed.SetValue(sql)
 	m.focus = paneEditor
 	m.message = "Opened " + m.lib.File(slug)

@@ -17,12 +17,12 @@ a box lists what can follow, as which-key does; `esc` cancels.
 | `space w` | Save the tab as a query; in visual mode, the selection |
 | `space q` | Close the tab (also `space tx`) |
 | `space to` / `space tx` | New tab / close tab |
+| `space tb` | New bash tab |
 | `space fq` | Find saved queries |
 | `space fh` | Find in history |
 | `space ff` | Format the statement |
 | `space ee` | Connections and databases |
 | `space r` | Runbooks |
-| `space s` | Scripts |
 | `space a` | Live queries (the server's processes) |
 | `space m` | Toggle READ / WRITE (also `:rw`, `:ro`) |
 
@@ -49,8 +49,8 @@ a box lists what can follow, as which-key does; `esc` cancels.
 | `\dt \d name` | psql meta-commands: `\l`, `\d [name]`, `\dt`, `\dv`, `\dm`, `\di`, `\ds`, `\dn`, `\df`, `\du`, with psql patterns (`\dt public.ord*`) |
 | `\x` | Toggle the record view: one row at a time, one column per line |
 | `:export f.csv` | Write the result shown to a file: `.csv`, `.json`, `.md` or `.xlsx`. A result cut at the row limit is exported cut, and the message says so. Never replaces a file: `:export!` does |
-| `:sh` | A shell on this connection: your `$SHELL`, full screen, in `~/.config/pgterm/scripts`, with `PGHOST`, `PGPORT`, `PGUSER`, `PGDATABASE` and the password set (a private file, removed when it exits), through the connection's SSH tunnel, so `psql` just works. Read-only while the session is READ. `exit` returns to pgterm |
-| `:sh command` | Run one command in the output pane, on the same connection; pgterm stays usable meanwhile; `ctrl+c` stops it |
+| `:bash [name]` | A bash tab (also `space tb`): `⏎` checks it with `bash -n` and runs it, the selection or the whole tab, its output in the tab's output pane. `psql` is already connected, through the SSH tunnel; `psql -d "$db"` reaches another database. READ: every `psql` is read-only; WRITE: every `psql` commits (a `production` connection asks y/n). `ctrl+c` stops it. `:w name` saves `name.sh` with the saved queries |
+| `:sh` | Your `$SHELL`, full screen, on the same connection, where pgterm was started: for anything interactive. Read-only while the session is READ. `exit` returns to pgterm |
 | `:copy` | Copy the result shown to the terminal clipboard (OSC 52): asks `c` CSV, `j` JSON or `m` Markdown; `:copy csv`, `:copy json` and `:copy md` skip the question. Encoded as `:export` writes it. A result cut at the row limit is copied cut, and the message says so |
 | `\copy` | As in psql. `\copy (select …) to 'out.csv' csv header`: the server streams every row into a file on this machine (never replaces a file). `\copy table from 'in.csv' csv header`: loads a file into a table; refused in READ, and in WRITE it runs inside a transaction, so `:commit` keeps it and `:rollback` undoes it. `ctrl+c` cancels either |
 
@@ -135,27 +135,20 @@ While one runs, the steps replace the editor; each step's result shows below.
 
 Nothing else runs while a runbook is open: its transaction is the session's.
 
-### Scripts
+### Bash tab
 
-`space s` (or `:scripts`) lists the `.sh` scripts and `.sql` files in
-`~/.config/pgterm/scripts`.
-
-| Key | Does |
-|---|---|
-| `⏎` | Run a script; open a `.sql` in a tab |
-| `ctrl+e` | Edit it in a tab linked to the file. In a script tab `space w` (or `:w`, `ctrl+s`) saves and checks it with `bash -n`; `⏎` saves and runs it (in WRITE it asks y/n first); `gc` comments with `#` |
-| `ctrl+n` | New: asks a name (also `:script name`), then a template: `every-database` (with its `.sql`), `dump` or `empty` |
-| `ctrl+x` | Delete the file (asks y/n) |
-
-A script runs in the output pane of its tab, on its own connections, so
-pgterm stays usable. One at a time.
+A tab whose text is bash (`:bash name`, `space tb`). Everything else in
+it is a normal tab: vim editing, `H` `L`, `●`, `gc` comments with `#`.
 
 | Key | Does |
 |---|---|
-| `i` | Answer: type a line for the script's stdin, `⏎` sends it |
-| `tab` | The summary sheet (one row a database) and back; `o` on a row jumps to its lines |
-| `j` `k` `ctrl+d` `ctrl+u` `gg` `G` | Scroll; `G` follows the end again |
-| `ctrl+c` | Stop: ctrl+c to the script's processes; again within 3 s kills them |
+| `⏎` `ctrl+enter` | Check it (`bash -n`: a syntax error runs nothing), then run it: the selection, or the whole tab |
+| `ctrl+j` | Into its output (`j` `k` `ctrl+d` `ctrl+u` `gg` scroll; `G` follows the end; `esc` back) |
+| `ctrl+c` | Stop it: ctrl+c to its processes, killed a second later if they go on |
+| `space w` `:w name` | Save it as `name.sh` beside the saved queries (`space fq` opens it on any connection) |
+
+One run at a time, on its own connections: pgterm stays usable meanwhile,
+but the database or connection cannot change until it ends.
 
 ### Password window
 
@@ -274,8 +267,8 @@ Text objects, after `d` `c` `y` `gc` or in visual mode: `iw` `aw` `iW` `aW`,
 | `:all` | Run without the row limit |
 | `:export file` `:export!` | Export the result shown |
 | `:copy` `:copy csv` `:copy json` `:copy md` | Copy the result shown to the clipboard |
-| `:sh` `:sh command` | A shell on this connection; one command in the output pane |
-| `:script name` `:scripts` | A new script from a template; the scripts window |
+| `:bash [name]` | A bash tab |
+| `:sh` | Your shell, on this connection |
 | `:fmt` | Format the statement |
 | `:tabnew` `:tabname` `:tabc` `:tabn` `:tabp` `:tabo` | Tabs |
 | `:conn` `:queries` `:history` `:activity` `:help` | Windows |

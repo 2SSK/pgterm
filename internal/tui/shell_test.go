@@ -1,20 +1,16 @@
 package tui
 
 import (
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 )
 
 // TestShellCommand: :sh asks the switcher for the session's environment,
-// read-only in READ, then hands the terminal to the shell in the scripts
-// folder, which it makes with a template the first time; the shell's end
+// read-only in READ, then hands the terminal to the shell; the shell's end
 // closes what it was given.
 func TestShellCommand(t *testing.T) {
 	sw := &fakeSwitcher{}
 	m, _ := switchModel(t, sw)
-	m.scripts = filepath.Join(t.TempDir(), "scripts")
 
 	m, cmd := ex(t, m, "sh")
 	if cmd == nil {
@@ -28,17 +24,20 @@ func TestShellCommand(t *testing.T) {
 	if cmd == nil || m.shell == nil {
 		t.Fatal("the terminal goes to the shell")
 	}
-	if _, err := os.Stat(filepath.Join(m.scripts, "every-database.sh")); err != nil {
-		t.Errorf("the scripts folder gets its template: %v", err)
-	}
 	m, _ = update(t, m, shellDoneMsg{})
 	if m.shell != nil || !sw.shellClosed || !strings.Contains(m.message, "Back from the shell") {
 		t.Errorf("the end closes it: closed=%v %q", sw.shellClosed, m.message)
 	}
 
+	t.Run(":sh with a command points to bash tabs", func(t *testing.T) {
+		m, _ := switchModel(t, sw)
+		m, cmd := ex(t, m, "sh ls")
+		if cmd != nil || !strings.Contains(m.message, ":bash") {
+			t.Errorf("message = %q", m.message)
+		}
+	})
 	t.Run("WRITE gives a shell that writes", func(t *testing.T) {
 		m, _ := switchModel(t, sw)
-		m.scripts = t.TempDir()
 		m.write = true
 		_, cmd := ex(t, m, "sh")
 		cmd()
@@ -48,12 +47,12 @@ func TestShellCommand(t *testing.T) {
 	})
 }
 
-// TestShellExec: the shell runs in the scripts folder with the session's
+// TestShellExec: the shell runs where pgterm was started, with the session's
 // environment, on a cleared screen under the banner.
 func TestShellExec(t *testing.T) {
-	c := shellExec([]string{"PGHOST=h", "PGDATABASE=app"}, "/scripts", "local · me@h/app · READ")
+	c := shellExec([]string{"PGHOST=h", "PGDATABASE=app"}, "", "local · me@h/app · READ")
 	env := strings.Join(c.Env, "\n")
-	if c.Dir != "/scripts" || !strings.Contains(env, "PGDATABASE=app") || !strings.Contains(env, "PGTERM_SHELL=local · me@h/app · READ") {
+	if c.Dir != "" || !strings.Contains(env, "PGDATABASE=app") || !strings.Contains(env, "PGTERM_SHELL=local · me@h/app · READ") {
 		t.Errorf("interactive: %v %v", c.Dir, c.Env)
 	}
 	if !strings.Contains(strings.Join(c.Args, " "), `\033[2J`) {

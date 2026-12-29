@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -84,5 +86,42 @@ func TestListAndDelete(t *testing.T) {
 	}
 	if err := l.Delete("../escape"); err == nil {
 		t.Error("a name is never a path")
+	}
+}
+
+// TestBashScripts: a name ending in .sh is a bash script, kept as that file
+// next to the queries; a query and a script may share a name.
+func TestBashScripts(t *testing.T) {
+	dir := t.TempDir()
+	l := Open(dir)
+	if err := l.Save("tenants.sh", "echo hi\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Save("tenants", "select 1;\n"); err != nil {
+		t.Fatal(err)
+	}
+	if l.File("tenants.sh") != filepath.Join(dir, "tenants.sh") || l.File("tenants") != filepath.Join(dir, "tenants.sql") {
+		t.Errorf("files: %s %s", l.File("tenants.sh"), l.File("tenants"))
+	}
+	if got, err := l.Load("tenants.sh"); err != nil || got != "echo hi\n" {
+		t.Errorf("load: %q %v", got, err)
+	}
+	if info, err := os.Stat(l.File("tenants.sh")); err != nil || info.Mode().Perm() != 0o600 {
+		t.Errorf("a script is private: %v %v", info, err)
+	}
+	list, err := l.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var slugs []string
+	for _, e := range list {
+		slugs = append(slugs, e.Slug)
+	}
+	sort.Strings(slugs)
+	if strings.Join(slugs, ",") != "tenants,tenants.sh" {
+		t.Errorf("list = %v", slugs)
+	}
+	if err := l.Delete("tenants.sh"); err != nil || l.Exists("tenants.sh") || !l.Exists("tenants") {
+		t.Errorf("delete one kind: %v", err)
 	}
 }

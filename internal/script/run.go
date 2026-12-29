@@ -1,17 +1,16 @@
-// Package script runs a shell script or command for pgterm's output pane:
-// through pipes, not a terminal, so its output can be read line by line,
-// its end and exit status are known, and nothing it prints can drive the
-// screen. psql then never pages or colours, and never asks for a password.
+// Package script runs a bash tab for pgterm's output pane: through pipes,
+// without a terminal or stdin, so its output can be read line by line, its
+// end and exit status are known, nothing it prints can drive the screen,
+// and nothing can wait for input: psql never pages, colours or prompts.
 package script
 
 import (
+	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -27,18 +26,17 @@ type Event struct {
 	Err     error // with Done: the run failed other than by its exit status
 }
 
-// Run is one script or command running.
+// Run is one script running.
 type Run struct {
 	cmd    *exec.Cmd
-	stdin  io.WriteCloser
 	events chan Event
-	mu     sync.Mutex // guards stdin
 }
 
-// Start runs name with args in dir, with env added to pgterm's own. Its
-// stdout and stderr share one pipe, in the order written; stdin is a pipe
-// that Send writes to. It runs in its own process group, so Interrupt and
-// Kill reach every process it starts (psql inside a loop).
+// Start runs name with args in dir ("" is pgterm's own), with env added to
+// pgterm's. Its stdout and stderr share one pipe, in the order written;
+// stdin is /dev/null. It runs in a session of its own, with no terminal,
+// so Interrupt and Kill reach every process it starts (psql inside a loop)
+// and none of them can open /dev/tty to prompt.
 func Start(name string, args, env []string, dir string) (*Run, error) {
 	out, w, err := os.Pipe()
 	if err != nil {
@@ -47,35 +45,21 @@ func Start(name string, args, env []string, dir string) (*Run, error) {
 	cmd := exec.Command(name, args...)
 	cmd.Env = append(os.Environ(), env...)
 	cmd.Dir = dir
-	cmd.Stdout, cmd.Stderr = w, w
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	stdin, err := cmd.StdinPipe()
-	if err != nil {
-		_ = out.Close()
-		_ = w.Close()
-		return nil, fmt.Errorf("stdin: %w", err)
-	}
+	cmd.Stdout, cmd.Stderr = w, w // stdin stays nil: /dev/null
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := cmd.Start(); err != nil {
 		_ = out.Close()
 		_ = w.Close()
 		return nil, err
 	}
 	_ = w.Close() // the children hold it; EOF comes when the last one exits
-	r := &Run{cmd: cmd, stdin: stdin, events: make(chan Event, 64)}
+	r := &Run{cmd: cmd, events: make(chan Event, 64)}
 	go r.read(out)
 	return r, nil
 }
 
 // Events delivers the output as it comes, then one Event with Done.
 func (r *Run) Events() <-chan Event { return r.events }
-
-// Send writes line, with a newline, to the run's stdin: an answer.
-func (r *Run) Send(line string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	_, err := io.WriteString(r.stdin, line+"\n")
-	return err
-}
 
 // Interrupt sends SIGINT to the run's process group, as ctrl+c in a
 // terminal would.
@@ -131,9 +115,6 @@ func (r *Run) read(out *os.File) {
 		}
 	}
 	_ = out.Close()
-	r.mu.Lock()
-	_ = r.stdin.Close()
-	r.mu.Unlock()
 	end := Event{Done: true}
 	if last := clean(pending.String()); last != "" {
 		end.Lines = []string{last}
@@ -159,4 +140,22 @@ func clean(line string) string {
 		line = line[i+1:]
 	}
 	return ansi.Strip(line)
+}
+
+// Check runs bash -n on text: a syntax error is found before anything runs
+// (bash runs -c text one command at a time, so a mistake on line 40 would
+// come after lines 1 to 39 had run). The error names the line.
+func Check(ctx context.Context, text string) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(ctx, "bash", "-n", "-c", text, "bash-tab").CombinedOutput()
+	if err == nil {
+		return nil
+	}
+	msg := strings.TrimSpace(string(out))
+	if msg == "" {
+		return fmt.Errorf("bash -n: %w", err)
+	}
+	first, _, _ := strings.Cut(strings.TrimPrefix(msg, "bash-tab: "), "\n")
+	return errors.New(first)
 }
