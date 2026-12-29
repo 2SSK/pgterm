@@ -1,52 +1,75 @@
 # Shell and scripts
 
-`:sh` opens your shell on the connection pgterm already has, for the jobs a
-script does better: the same check in every database, a dump, a loop.
+pgterm runs bash and `psql` on the connection it already has: the same
+server, database, user and password, through the same SSH tunnel. Three
+ways, from the lightest:
 
-## What the shell gets
+| You want | Use |
+|---|---|
+| A terminal: `psql` by hand, `nvim`, `pg_dump` with a prompt | `:sh`, full screen; `exit` returns |
+| One command, its output kept in pgterm | `:sh command`, in the output pane |
+| The same check or change in many databases | A script: `space s` |
+
+## What a shell or script gets
 
 | Variable | Value |
 |---|---|
-| `PGHOST` `PGPORT` | The server, or a local port on pgterm's SSH tunnel when the connection has one |
+| `PGHOST` `PGPORT` | The server, or a local port on pgterm's SSH tunnel |
 | `PGUSER` `PGDATABASE` | The session's user and database |
-| `PGPASSFILE` | A private file (`0600`) with the session's password, removed when the shell exits |
+| `PGPASSFILE` | A private file (`0600`) with the password, removed when it ends |
 | `PGSSLMODE` | The connection's `sslmode`, when it names one |
 | `PGOPTIONS` | `-c default_transaction_read_only=on` while the session is READ |
+| `PGTERM_MODE` | `READ` or `WRITE` (scripts and `:sh command`) |
+| `PGTERM_RESULT` | A file for the summary sheet (scripts and `:sh command`) |
 
-So `psql`, `pg_dump` and any script that uses them connect with nothing to
-type and no tunnel to set up. The password is never in the environment.
-
-- **READ stays READ.** In a READ session every session the shell opens is
-  read-only too: the server refuses a write. `:rw` first for a shell that
-  writes; `psql` then commits each statement unless you `BEGIN`.
-- `exit` returns to pgterm, which closes the tunnel's port and removes the
-  password file.
-- `:sh command` runs one command instead, and waits for `⏎` so you can read
-  its output.
+The password is never in the environment.
 
 ## Scripts
 
-The shell starts in `~/.config/pgterm/scripts`. The first `:sh` makes it
-(private) with one template:
+`space s` lists `~/.config/pgterm/scripts`: scripts (`.sh`) and the SQL
+they run (`.sql`). `:script fix-hub` makes a new one from a template:
 
-```sh
-./every-database.sh 'runtime_%_42' check.sql
-```
+| Template | Does |
+|---|---|
+| `every-database` | Runs `fix-hub.sql` in each database a `LIKE` pattern (or a list file) names; `mode=try` runs it and rolls back, `mode=apply` commits after you type `yes`; one summary row a database: OK, SKIPPED (nothing changed), ERROR |
+| `dump` | `pg_dump -Fc` of each database into `dumps/<time>/`, before a risky change |
+| `empty` | The variables above, and one `psql` line |
 
-It lists the databases whose name matches the `LIKE` pattern, asks before
-it starts, runs the SQL file in each with `psql -1 -v ON_ERROR_STOP=1` (the
-whole file in one transaction: all of it kept, or none), and logs each
-database as OK or ERROR to `every-database-<time>.log`. A failure does not
-stop the run.
+The settings are bash variables at the top of the script. Write the SQL in
+its `.sql` tab, with completion, and try it on one database first.
 
-A check across databases (`select … from setting where name =
-'support_hub';`) runs in READ. A change runs in WRITE; try it first on one
-database, then the rest.
+- **`⏎` in a script tab saves and runs it.** `space w` saves and checks it
+  with `bash -n`.
+- **It runs in the output pane, not full screen**, on its own connections:
+  pgterm stays usable (another tab, another query). One script at a time.
+- **There is no terminal.** `psql` never pages or asks for a password. A
+  script asks with `printf 'Type yes: '; read -r answer`; the hint says it
+  waits, and `i` answers.
+- **`tab` shows the summary**, a sheet with a row a database, which the
+  script writes to `$PGTERM_RESULT` (tab-separated, a header first). It is
+  an ordinary result: `y`, `Y`, `:copy`, `:export`. `o` jumps to a
+  database's lines in the output.
+- **`ctrl+c` stops it**: the templates finish reporting the database in
+  progress (its transaction rolls back) and stop. Again within 3 s kills it.
 
-## Runbook or shell?
+## Safety
+
+- **READ stays READ.** Every session a script opens in READ is read-only.
+  `try` needs WRITE, because the statements must run, and keeps nothing.
+- **WRITE asks first:** pgterm cannot roll back what a script's `psql`
+  commits, and a run across databases is not atomic. Each database is: the
+  template's `apply` runs the whole file in one transaction (`psql -1`).
+- **READ is a guard against mistakes, not a lock.** A script that runs
+  `BEGIN READ WRITE` opts out, as pgterm's own session could. A connection
+  marked `read_only = true` refuses WRITE altogether.
+- **Output stays in memory** (the last 10,000 lines) and is never written
+  to disk by pgterm: it can hold values. The template's own log has the
+  database, status, rows and time only.
+
+## Runbook, script or shell?
 
 | Task | Use |
 |---|---|
 | One careful change to one database: stage, load a file, update, check, commit once | A [runbook](runbooks.md) |
-| The same check or change in many databases | `:sh` and a script |
-| A dump, an export, anything `psql` or `pg_dump` already does | `:sh` |
+| The same check or change in many databases | A script |
+| Anything interactive | `:sh` |

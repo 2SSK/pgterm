@@ -678,6 +678,53 @@ time: stage a table, load a file, update, check, then commit or abort.
   unsaved changes does not start: the log's hash must name what is on
   disk. The link is kept with the tabs.
 
+## Shell and scripts
+
+The job: the same check or change in many tenant databases, which people
+already script with bash, `psql` loops, a list of databases, a confirm and a
+per-database log. pgterm gives that script the connection it already has,
+and a place to write, run and read it, instead of reimplementing it.
+
+- **One environment for all three.** `:sh`, `:sh command` and scripts get
+  libpq's variables from `connect.Shell`: the session's host, user and
+  database; a `PGPASSFILE` (`0600`, removed afterwards) rather than
+  `PGPASSWORD`, so the password is never in the environment; a local port
+  on pgterm's own SSH client when the connection has a tunnel; and
+  `PGOPTIONS=-c default_transaction_read_only=on` in READ.
+- **Pipes, not a terminal** (lazygit's `output: log` custom commands, not
+  its `terminal`). The pane needs the end and the exit status, and lines to
+  read, and a terminal gives neither. Without one `psql` never pages, colours
+  or prompts for a password. An embedded PTY and VT emulator was rejected:
+  two dependencies, every key captured by the child (an escape key, `ctrl+c`
+  and `esc` changing meaning), and raw escape sequences from database values
+  on screen. `:sh` keeps a real terminal, full screen, for interactive work.
+- **Output is stripped of every escape sequence** (x/ansi `Strip`): a jsonb
+  value can hold a clipboard write (OSC 52). A `\r` keeps the line's last
+  version, so progress counters do not flood the pane. It is kept in memory
+  only, the last 10,000 lines: it holds values.
+- **The process group.** A script runs in its own group; `ctrl+c` sends
+  SIGINT to it, as a terminal would, and a second within 3 s SIGKILL. `psql`
+  catches SIGINT and exits 3, so a bash loop goes on to the next database
+  unless it traps INT: the templates do. A background child left holding
+  the pipe does not keep the run open: once the script exits, the output is
+  drained for 200 ms.
+- **The summary is a file, not scraped output.** The script writes
+  tab-separated rows to `$PGTERM_RESULT`; pgterm reads it as it grows into
+  the tab's result, so every results key works on it. A database value
+  cannot forge a status line.
+- **Safety.** Mode is the session's at the start. WRITE asks y/n once
+  (pgterm cannot roll back what `psql` commits; not atomic across
+  databases); the template asks for a typed `yes` after listing the
+  databases. `try` runs each database's SQL between `begin` and `rollback`:
+  the honest dry run. `apply` is `psql -1`: atomic per database.
+- **Fewer templates.** Check vs change is `mode`, a pattern vs a list file
+  is `targets`: one loop, not four copies that drift. Settings are bash
+  variables at the top, not a template language.
+- **Rejected:** a Go fan-out across databases (`:each`): it rebuilds in Go
+  what bash and `psql` already do, and was not wanted; runbooks across many
+  databases (N transactions do not fit one typed commit); `\gexec`, which
+  sends SQL only and cannot `\c`.
+
 ## References
 
 - Vim's documentation: `:help motion.txt` (exclusive, inclusive, linewise),
