@@ -18,7 +18,7 @@ ways, from the lightest:
 | `PGUSER` `PGDATABASE` | The session's user and database |
 | `PGPASSFILE` | A private file (`0600`) with the password, removed when it ends |
 | `PGSSLMODE` | The connection's `sslmode`, when it names one |
-| `PGOPTIONS` | `-c default_transaction_read_only=on` while the session is READ |
+| `PGOPTIONS` | `-c default_transaction_read_only=on` while the session is READ, `=off` in WRITE (after any inherited options, so it wins) |
 | `PGTERM_MODE` | `READ` or `WRITE` (scripts and `:sh command`) |
 | `PGTERM_RESULT` | A file for the summary sheet (scripts and `:sh command`) |
 
