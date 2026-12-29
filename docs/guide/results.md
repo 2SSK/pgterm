@@ -33,10 +33,11 @@ format:
 
 Exports are private (`0600`) and never replace a file; `:export!` does.
 
-**`:yank`** sends the same thing to the clipboard instead of a file: CSV by
-default, or `:yank json`, `:yank md`. Like `:export` it copies the result
-shown, so run `:all` first for every row. Some terminals cap how much a
-program may copy at once; for a large result, export to a file.
+**`:copy`** sends the same thing to the clipboard instead of a file. It
+asks `c` CSV, `j` JSON or `m` Markdown; `:copy json` names the format at
+once. Like `:export` it copies the result shown, so run `:all` first for
+every row. Some terminals cap how much a program may copy at once; for a
+large result, export to a file.
 
 ## \copy
 
@@ -81,4 +82,6 @@ UPDATE ONLY public.orders
 - **On a `jsonb` cell**, `c` first lists every key and element (`ship.city`,
   `tags[1]`) and `(whole value)`. The `UPDATE` changes only the chosen one
   with `jsonb_set` (`ctrl+x` removes it with `#-`), so other keys changed
-  meanwhile are kept.
+  meanwhile are kept. **`(new key)`** adds one: its name (`hubUrl`, or
+  `hub.slug` inside an object), then its value; it is added only while the
+  key is still missing, so one added meanwhile is not overwritten.
